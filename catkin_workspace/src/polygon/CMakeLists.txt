@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.0.2)
+project(nto_polygon)
+find_package(catkin REQUIRED)
+catkin_package()
+catkin_install_python(PROGRAMS scripts/generate_world.py scripts/platform_controller.py scripts/start_simulation.py DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})

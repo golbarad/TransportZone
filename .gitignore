@@ -1,0 +1,32 @@
+# Catkin
+catkin_workspace/build/
+catkin_workspace/devel/
+catkin_workspace/install/
+catkin_workspace/logs/
+catkin_workspace/.catkin_tools/
+catkin_workspace/src/CMakeLists.txt
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Gazebo
+.gazebo/
+*.log
+
+# Generated files
+catkin_workspace/src/nto_polygon/ground_truth/
+catkin_workspace/src/nto_polygon/worlds/generated/
+
+# IDE
+.vscode/
+.idea/
+
+# Environment
+.env
+
+# Windows
+Thumbs.db
+Desktop.ini

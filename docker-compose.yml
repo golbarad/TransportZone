@@ -1,0 +1,19 @@
+name: transportzone
+
+services:
+  gazebo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: nto_gazebo
+    image: nto_gazebo:noetic
+
+    stdin_open: true
+    tty: true
+
+    volumes:
+      - ./catkin_workspace:/workspace/catkin_workspace
+
+    working_dir: /workspace/catkin_workspace
+    command: sleep infinity
