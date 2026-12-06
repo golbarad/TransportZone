@@ -1,91 +1,419 @@
 #!/usr/bin/env python3
-import argparse, csv, random, math
+"""Генерирует мир Gazebo, текстуры, карту ArUco и судейскую таблицу по seed."""
+
+import argparse
+import csv
+import math
+import random
+import xml.etree.ElementTree as ET
 from pathlib import Path
-import xml.etree.ElementTree as E
-import cv2, qrcode, yaml
+
+import cv2
+import numpy as np
+import qrcode
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
-def el(parent, tag, text=None, **attrs):
-    n = E.SubElement(parent, tag, attrs)
-    if text is not None: n.text = str(text)
-    return n
+""" Параметры обьектов"""
 
-def geometry(parent, shape, dims):
-    g = el(parent, 'geometry'); s = el(g, shape)
-    if shape == 'box': el(s, 'size', ' '.join(map(str,dims)))
-    elif shape == 'cylinder': el(s,'radius',dims[0]); el(s,'length',dims[1])
-    elif shape == 'mesh': el(s,'uri',dims[0]); el(s,'scale',dims[1])
-    elif shape == 'plane': el(s,'normal','0 0 1'); el(s,'size', ' '.join(map(str,dims)))
+POLE_RADIUS = 0.15
+# Половина диагонали квадрата со стороной 0,36 м, округлённая вверх до миллиметра.
+SQUARE_RADIUS = 0.255
+PLATFORM_RADIUS = 0.65  # Радиус платформы
+ROUTE_CLEARANCE = PLATFORM_RADIUS + 0.05
+# Цвета грузов
+CARGO_COLORS = {
+    "red": "1 0 0 1",
+    "green": "0 1 0 1",
+    "blue": "0 0 1 1",
+    "yellow": "1 1 0 1",
+}
+# В OBJ сначала заданы вершины основания, затем вершины верхней грани.
+TRIANGLE_OBJ = """\
+v -0.125 -0.125 0
+v 0.125 -0.125 0
+v 0 0.125 0
+v -0.125 -0.125 0.2
+v 0.125 -0.125 0.2
+v 0 0.125 0.2
+f 3 2 1
+f 4 5 6
+f 1 2 5
+f 1 5 4
+f 2 3 6
+f 2 6 5
+f 3 1 4
+f 3 4 6
+"""
 
-def part(link,name,shape,dims,pose,color=None,material=None,collision=True):
-    for kind in (['visual','collision'] if collision else ['visual']):
-        p=el(link,kind,name=name+'_'+kind); el(p,'pose',pose); geometry(p,shape,dims)
-        if kind=='visual':
-            m=el(p,'material')
-            if material:
-                s=el(m,'script'); el(s,'uri',(ROOT/'models/materials/scripts').as_uri()); el(s,'uri',(ROOT/'models/materials/textures').as_uri()); el(s,'name',material)
-            else:
-                el(m,'ambient',color); el(m,'diffuse',color)
+def add_text(parent, tag, value):
+    ET.SubElement(parent, tag).text = str(value)
 
-def model(world,name,x,y,z=0,static=True):
-    m=el(world,'model',name=name); el(m,'static',str(static).lower()); el(m,'pose',f'{x} {y} {z} 0 0 0'); l=el(m,'link',name='body'); return l
+def add_geometry(parent, shape, dimensions):
+    """
+        Задаёт геометрию детали в формате SDF.
+        @ parent  — узел, в который записывается геометрия.
+        @ shape  — тип формы SDF: plane, box, cylinder или mesh.
+        @ dimensions  — для plane это (длина, ширина), для box — (длина, ширина, высота), для cylinder — (радиус, длина).
+    """
+    geometry = ET.SubElement(parent, "geometry")
+    element = ET.SubElement(geometry, shape)
+    if shape in ("plane", "box"):
+        if shape == "plane":
+            add_text(element, "normal", "0 0 1")
+        add_text(element, "size", " ".join(map(str, dimensions)))
+    elif shape == "cylinder":
+        radius, length = dimensions
+        add_text(element, "radius", radius)
+        add_text(element, "length", length)
+    elif shape == "mesh":
+        uri, scale = dimensions
+        add_text(element, "uri", uri)
+        add_text(element, "scale", scale)
 
-def texture(name,img,materials):
-    path=ROOT/'models/materials/textures'/f'{name}.png'; cv2.imwrite(str(path),img)
-    materials.append(f'material NTO/{name}\n{{ technique {{ pass {{ lighting off texture_unit {{ texture {name}.png filtering none }} }} }} }}\n')
-    return 'NTO/'+name
 
-def marker(mid):
-    d=cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_250)
-    if hasattr(cv2.aruco,'generateImageMarker'): img=cv2.aruco.generateImageMarker(d,mid,600)
-    else: img=cv2.aruco.drawMarker(d,mid,600)
-    return cv2.copyMakeBorder(img,60,60,60,60,cv2.BORDER_CONSTANT,value=255)
+def add_part(link, name, shape, dimensions, pose, color=None, material=None, collision=True):
+    """
+        Добавляет к звену модели видимую деталь и её геометрию для столкновений.
+        @ link — звено SDF, которому принадлежит деталь.
+        @ name  — основа имён элементов
+        @ shape  — форма детали: plane, box, cylinder или mesh.
+        @ dimensions  — размеры выбранной формы или пара (URI, масштаб) для сетки.
+        @ pose  — положение и ориентация относительно звена в пространстве
+        @ color  — четыре компоненты RGBA через пробел для детали без именованного материала.
+        @ material  — имя материала OGRE. Если оно задано, используется вместо color.
+        @ collision  — при True, добавляется геометрия для расчёта столкновений.
+    """
+    visual = ET.SubElement(link, "visual", name=f"{name}_visual")
+    add_text(visual, "pose", pose)
+    add_geometry(visual, shape, dimensions)
+    appearance = ET.SubElement(visual, "material")
+    if material:
+        script = ET.SubElement(appearance, "script")
+        add_text(script, "uri", (ROOT / "models/materials/scripts").as_uri())
+        add_text(script, "uri", (ROOT / "models/materials/textures").as_uri())
+        add_text(script, "name", material)
+    else:
+        add_text(appearance, "ambient", color)
+        add_text(appearance, "diffuse", color)
 
-def distance_segment(p,a,b):
-    dx,dy=b[0]-a[0],b[1]-a[1]; t=max(0,min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy)))
-    return math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)
+    if collision:
+        collider = ET.SubElement(link, "collision", name=f"{name}_collision")
+        add_text(collider, "pose", pose)
+        add_geometry(collider, shape, dimensions)
+
+
+def add_model_link(world, name, x, y, z=0):
+    """
+        Создаёт статическую модель с одним звеном в коордианатх x  y  z 
+    """
+    model = ET.SubElement(world, "model", name=name)
+    add_text(model, "static", "true")
+    add_text(model, "pose", f"{x} {y} {z} 0 0 0")
+    return ET.SubElement(model, "link", name="body")
+
+
+def texture(name, image, materials):
+    """
+        Сохраняет текстуру PNG и регистрирует её материал OGRE.
+        @ name  — именя файла PNG и имени материала.
+        @ image  — массив пикселей для записи через OpenCV.
+        @ materials  — список, в конец которого добавляется текст определения материала.    
+         в фомрате str — имя материала вида TZone/<name> 
+    """
+    path = ROOT / "models/materials/textures" / f"{name}.png"
+    if not cv2.imwrite(str(path), image):
+        raise RuntimeError(f"Cannot save texture: {path}")
+    # Отключённая фильтрация сохраняет резкие границы ячеек QR и ArUco в Gazebo.
+    materials.append(f"""
+        material TZone/{name}
+        {{
+            technique
+            {{
+                pass
+                {{
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {{
+                        texture {name}.png
+                        filtering none
+                        tex_address_mode clamp
+                    }}
+                }}
+            }}
+        }}
+        """)
+    return f"TZone/{name}"
+
+
+def marker(marker_id):
+    """
+        Рисует метку ArUco из словаря DICT_4X4_250.
+    """
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_250)
+    if hasattr(cv2.aruco, "generateImageMarker"):
+        image = cv2.aruco.generateImageMarker(dictionary, marker_id, 600)
+    else:
+        image = cv2.aruco.drawMarker(dictionary, marker_id, 600)
+    return cv2.copyMakeBorder(image, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
+
+
+def distance_segment(point, start, end):
+    """
+        Вычисляет кратчайшее расстояние от точки до конечного отрезка на плоскости.
+        @ point координаты (x, y) проверяемой точки.
+        @ start,end координаты начала/конца отрезка
+    """
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    px, py = point[0] - start[0], point[1] - start[1]
+    # За концами отрезка ближайшей точкой служит соответствующая вершина маршрута.
+    fraction = max(0, min(1, (px * dx + py * dy) / (dx * dx + dy * dy)))
+    return math.hypot(px - fraction * dx, py - fraction * dy)
+
+
+def checked_route_segments(route, pole):
+    """Возвращает отрезки замкнутого маршрута, проверив зазор до столба """
+
+    if len(route) < 2 or any(len(p) != 2 or not all(map(math.isfinite, p)) for p in route):
+        raise ValueError("Маршрут должен содержать хотя бы две конечные точки (x, y)")
+    if len(pole) != 2 or not all(map(math.isfinite, pole)):
+        raise ValueError("Нужны конечные координаты столба (x, y)")
+    segments = list(zip(route, route[1:] + route[:1]))
+    for start, end in segments:
+        if start == end:
+            raise ValueError(f"Нулевая длина участка маршрута {start} — {end}")
+        if distance_segment(pole, start, end) < POLE_RADIUS + ROUTE_CLEARANCE:
+            raise ValueError(f"Участок маршрута {start} — {end} проходит слишком близко к столбу {pole}")
+    return segments
+
+
+class PlacementArea:
+    """
+        Класс инкапсулирующий полигон c обьектами
+        Хранит занятые места, общие для грузов и контейнеров одного мира.
+    """
+    def __init__(self, rng, marker_positions, route, pole):
+        """
+           @ rng — генератор для выбора свободных координат.
+           @ marker_positions — центры напольных меток (x, y) в метрах.
+           @ segments — проверенные отрезки замкнутого маршрута платформы. ( route — вершины траектории платформы (x, y) в метрах. Последняя вершина соединяется с первой автоматически.)
+           @ pole  — координаты (x, y) центра столба в метрах. Место столба сразу помечается занятым.
+        """
+        self.rng = rng
+        self.marker_positions = marker_positions
+        self.segments = list(zip(route, route[1:] + route[:1]))
+        #self.segments = segments
+        self.occupied = [(*pole, POLE_RADIUS)]
+
+    def reserve_place(self, radius):
+        """
+            Резервирует место для обьекта с описаной окружностью радиусом radius
+         с  учётом меток, маршрута и ранее размещённых объектов.          
+        """
+        marker_clearance = radius + SQUARE_RADIUS + 0.03
+        # Запас на поворот
+        route_clearance = radius + ROUTE_CLEARANCE
+        for _ in range(20_000):
+            point = (round(self.rng.uniform(0.2, 8.8), 4), round(self.rng.uniform(0.2, 6.8), 4))
+            if any(math.dist(point, pos) < marker_clearance for pos in self.marker_positions):
+                continue
+            if any(
+                math.dist(point, (x, y)) < radius + other_radius + 0.04
+                for x, y, other_radius in self.occupied
+            ):
+                continue
+            if any(distance_segment(point, a, b) < route_clearance for a, b in self.segments):
+                continue
+            self.occupied.append((*point, radius))
+            return point
+        raise RuntimeError("No collision-free position")
+
+
+def add_world(sdf):
+    """
+        Создаёт обьект мира Gazebo с физикой ODE, солнцем и полом.
+    """
+    world = ET.SubElement(sdf, "world", name="transport_zone")
+    # Плагин проверки персчения со столбом
+    #guard = ET.SubElement(world, "plugin", name="platform_guard", filename="libpolygon_platform_guard.so")
+    #add_text(guard, "platform_radius", PLATFORM_RADIUS)
+    physics = ET.SubElement(world, "physics", type="ode", name="physics")
+    add_text(physics, "max_step_size", 0.004)
+    add_text(physics, "real_time_update_rate", 250)
+    add_text(ET.SubElement(world, "include"), "uri", "model://sun")
+    # Создаем обьект пола
+    floor = add_model_link(world, "floor", 4.5, 3.5, -0.05)
+    add_part(floor, "ground", "box", (11, 9, 0.1), "0 0 0 0 0 0", "0.65 0.65 0.65 1")
+    return world
+
+
+def add_ground_markers(world, materials):
+    """
+        Размещает напольные метки ArUco и записывает их карту в config/nto_map.txt.
+        @ world  — элемент SDF <world>, в который добавляются модели.
+        @ materials  — список, который пополняется определениями материалов напольных меток.
+    """
+    positions = [(x, y) for y in range(8) for x in range(10)]
+    map_lines = ["# id length x y z rot_z rot_y rot_x\n"]
+    for marker_id, (x, y) in enumerate(positions):
+        name = f"aruco_{marker_id}"
+        # Получаем текстуру маркера с заданным id
+        material = texture(name, marker(marker_id), materials)
+        link = add_model_link(world, name, x, y)
+        # Добавляем маркер размером 34 мм (метка + рамка), поднятый на 1 мм по оси z.
+        add_part(link, "tag", "plane", (0.34, 0.34), "0 0 0.001 0 0 0",
+                material=material, collision=False)
+        map_lines.append(f"{marker_id} 0.3 {x} {y} 0 0 0 0\n")
+    (ROOT / "config/nto _map.txt").write_text("".join(map_lines), encoding="utf-8")
+    return positions
+
+
+def add_cargos(world, count, rng, area):
+    """
+        Размещает грузы и подготавливает записи ground_truth.
+        @ world — мир в который добавляются модели.
+        @ count  — количество грузов. (не менее шести).
+        @ rng — генератор для выбора и перемешивания цветов и форм.
+        @ area — область размещения, в которой резервируется место для каждого объекта.
+    """
+    mesh = ROOT / "models/triangle.obj"
+    mesh.write_text(TRIANGLE_OBJ, encoding="utf-8")
+    # Набор параметров для каждого типа грузов
+    shapes = {
+        "cube": ("box", (0.25, 0.25, 0.25), "0 0 .125 0 0 0", 0.25),
+        "cylinder": ("cylinder", (0.125, 0.2), "0 0 .1 0 0 0", 0.2),
+        "triangle": ("mesh", (mesh.as_uri(), "1 1 1"), "0 0 0 0 0 0", 0.2),
+    }
+    color_options = list(CARGO_COLORS)
+    shape_options = list(shapes)
+    # Каждый цвет и форма встречаются хотя бы раз. Порядок выборок определяет мир для seed.
+    colors = color_options + [
+        rng.choice(color_options) for _ in range(count - len(color_options))
+    ]
+    cargo_shapes = shape_options + [
+        rng.choice(shape_options) for _ in range(count - len(shape_options))
+    ]
+    rng.shuffle(colors)
+    rng.shuffle(cargo_shapes)
+
+    # Форимруем строки с описанием груза
+    cargos = []
+    for index, (color, shape) in enumerate(zip(colors, cargo_shapes)):
+        x, y = area.reserve_place(0.18)
+        name = f"cargo_{index}"
+        # Добавляем груз в модель
+        link = add_model_link(world, name, x, y)
+        geometry, dimensions, pose, height = shapes[shape]
+        add_part(link, "shape", geometry, dimensions, pose, CARGO_COLORS[color])
+        # Добавем груз в список
+        cargos.append((name, "cargo", x, y, height, color, shape))
+    return cargos
+
+
+def add_containers(world, count, rng, area, materials):
+    """
+        Размещает контейнеры с  QR-кодами.
+        @ world мир, в который добавляются модели.
+        @ count — число контейнеров. Для кодов доступны 10 000 уникальных значений.
+        @ rng  — генератор для выбора номеров контейнеров без повторений.
+        @ area  — область размещения, в которой резервируется место для каждого объекта.
+        @ materials — список, который пополняется материалами с изображениями QR-кодов.
+    """
+    # Форимруем строки с описанием контейнера
+    rows = []
+    for index, code in enumerate(rng.sample(range(10_000), count)):
+        x, y = area.reserve_place(SQUARE_RADIUS)
+        name = f"container_{index}"
+        identifier = f"CNT-{code:04d}"
+        # Добавляем контейнер в модель
+        link = add_model_link(world, name, x, y)
+        add_part(link, "box", "box", (0.36, 0.36, 0.1), "0 0 .05 0 0 0", "0.8 0.8 0.8 1")
+        image = np.array(qrcode.make(identifier).convert("L"))
+        material = texture(name, image, materials)
+        # Добавляем контейнер в cписок
+        add_part(link, "qr", "plane", (0.35, 0.35), "0 0 .101 0 0 0",
+                 material=material, collision=False)
+        rows.append((name, "container", x, y, 0.1, "", identifier))
+    return rows
+
+
+def add_platform(world, start, materials):
+    """
+        Создаёт модель платформы с колёсами и посадочной меткой ArUco 120.
+        @ world — элемент SDF <world>, в который добавляются модели.
+        @ start  — начальные координаты платформы (x, y) в метрах.
+        @ materials  — список, в который добавляется описание материала посадочной метки.
+    """
+    # Добавлем модель рамы
+    link = add_model_link(world, "mobile_platform", *start)
+    add_part(link, "deck", "box", (0.8, 0.8, 0.08), "0 0 .36 0 0 0", "0.2 0.4 0.8 1")
+    add_part(link, "chassis", "box", (0.65, 0.6, 0.18), "0 0 .22 0 0 0", "0.2 0.2 0.2 1")
+    # Добавлем колеса
+    for x in (-0.24, 0.24):
+        for y in (-0.36, 0.36):
+            add_part(link, f"wheel_{x}_{y}", "cylinder", (0.13, 0.1),
+                     f"{x} {y} .13 1.5707963 0 0", "0.08 0.08 0.08 1")
+    # Добавляем маркер с ID 120
+    material = texture("aruco_120", marker(120), materials)
+    add_part(link, "landing", "plane", (0.48, 0.48), "0 0 .401 0 0 0",
+             material=material, collision=False)
+
 
 def generate(seed):
-    rng=random.Random(seed); cfg=yaml.safe_load((ROOT/'config/polygon.yaml').read_text()); pc=yaml.safe_load((ROOT/'config/platform.yaml').read_text()); route=pc['route']; segments=list(zip(route,route[1:]+route[:1])); pole=cfg['pole']
-    for p in ['models/materials/scripts','models/materials/textures','worlds','ground_truth']: (ROOT/p).mkdir(parents=True,exist_ok=True)
-    sdf=E.Element('sdf',version='1.6'); w=el(sdf,'world',name='transport_zone'); ph=el(w,'physics',type='ode',name='physics'); el(ph,'max_step_size',0.004); el(ph,'real_time_update_rate',250)
-    inc=el(w,'include'); el(inc,'uri','model://sun'); floor=model(w,'floor',4.5,3.5,-0.05); part(floor,'ground','box',[11,9,.1],'0 0 0 0 0 0','0.65 0.65 0.65 1')
-    materials=[]; marks=[]; rows=[]
-    for y in range(8):
-        for x in range(10):
-            mid=y*10+x; mat=texture(f'aruco_{mid}',marker(mid),materials); l=model(w,f'aruco_{mid}',x,y); part(l,'tag','plane',[.36,.36],'0 0 0.001 0 0 0',material=mat,collision=False); marks.append((mid,.3,x,y,0,0,0,0))
-    with (ROOT/'config/nto_map.txt').open('w') as f:
-        f.write('# id length x y z rot_z rot_y rot_x\n'); f.writelines(' '.join(map(str,m))+'\n' for m in marks)
-    l=model(w,'pole',*pole); part(l,'pole','cylinder',[.15,3],'0 0 1.5 0 0 0','0.4 0.4 0.4 1'); rows.append(['pole','pole',*pole,1.5,'',''])
-    occupied=[(*pole,.15)]; marker_xy=[(m[2],m[3]) for m in marks]
-    def place(radius):
-        for _ in range(20000):
-            p=(round(rng.uniform(.2,8.8),4),round(rng.uniform(.2,6.8),4))
-            if any(math.dist(p,q)<radius+.255+.03 for q in marker_xy): continue
-            if any(math.dist(p,(x,y))<radius+r+.04 for x,y,r in occupied): continue
-            if any(distance_segment(p,a,b)<radius+.65+.05 for a,b in segments): continue
-            occupied.append((*p,radius)); return p
-        raise RuntimeError('No collision-free position')
-    colors={'red':'1 0 0 1','green':'0 1 0 1','blue':'0 0 1 1','yellow':'1 1 0 1'}; shapes=['cube','cylinder','triangle']; n=cfg['cargo_count']; assert n>=6
-    cs=list(colors)+[rng.choice(list(colors)) for _ in range(n-4)]; ss=shapes+[rng.choice(shapes) for _ in range(n-3)]; rng.shuffle(cs); rng.shuffle(ss)
-    # Closed triangular prism, 0.25 m wide and 0.2 m high.
-    mesh=ROOT/'models/triangle.obj'; mesh.write_text('v -0.125 -0.125 0\nv 0.125 -0.125 0\nv 0 0.125 0\nv -0.125 -0.125 0.2\nv 0.125 -0.125 0.2\nv 0 0.125 0.2\nf 3 2 1\nf 4 5 6\nf 1 2 5\nf 1 5 4\nf 2 3 6\nf 2 6 5\nf 3 1 4\nf 3 4 6\n')
-    for i,(c,s) in enumerate(zip(cs,ss)):
-        x,y=place(.18); name=f'cargo_{i}'; l=model(w,name,x,y)
-        if s=='cube': part(l,'shape','box',[.25,.25,.25],'0 0 .125 0 0 0',colors[c]); h=.25
-        elif s=='cylinder': part(l,'shape','cylinder',[.125,.2],'0 0 .1 0 0 0',colors[c]); h=.2
-        else: part(l,'shape','mesh',[mesh.as_uri(),'1 1 1'],'0 0 0 0 0 0',colors[c]); h=.2
-        rows.append([name,'cargo',x,y,h,c,s])
-    for i,code in enumerate(rng.sample(range(10000),cfg['container_count'])):
-        x,y=place(.255); name=f'container_{i}'; ident=f'CNT-{code:04d}'; l=model(w,name,x,y); part(l,'box','box',[.36,.36,.1],'0 0 .05 0 0 0','0.8 0.8 0.8 1'); import numpy as np
-        img=np.array(qrcode.make(ident).convert('L')); mat=texture(name,img,materials); part(l,'qr','plane',[.35,.35],'0 0 .101 0 0 0',material=mat,collision=False); rows.append([name,'container',x,y,.1,'',ident])
-    l=model(w,'mobile_platform',*route[0]); part(l,'deck','box',[.8,.8,.08],'0 0 .36 0 0 0','0.2 0.4 0.8 1'); part(l,'chassis','box',[.65,.6,.18],'0 0 .22 0 0 0','0.2 0.2 0.2 1')
-    for x in [-.24,.24]:
-        for y in [-.36,.36]: part(l,f'wheel_{x}_{y}','cylinder',[.13,.1],f'{x} {y} .13 1.5707963 0 0','0.08 0.08 0.08 1')
-    part(l,'landing','plane',[.48,.48],'0 0 .401 0 0 0',material=texture('aruco_120',marker(120),materials),collision=False)
-    (ROOT/'models/materials/scripts/nto.material').write_text('\n'.join(materials)); E.ElementTree(sdf).write(ROOT/'worlds/polygon.world',encoding='utf-8',xml_declaration=True)
-    with (ROOT/f'ground_truth/ground_truth_{seed}.csv').open('w',newline='') as f:
-        wr=csv.writer(f); wr.writerow(['name','type','x','y','z_top_or_pole_center','color','shape_or_code']); wr.writerows(rows)
-    print(f'Generated seed={seed}: {ROOT}/worlds/polygon.world')
-if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--seed',type=int,default=42); generate(p.parse_args().seed)
+    """
+        Генерирует мир Gazebo по seed конфигурации полигона и маршруту платформы.
+    """
+    rng = random.Random(seed)
+    #Получаем парметры конфигурации
+    config = yaml.safe_load((ROOT / "config/polygon.yaml").read_text(encoding="utf-8"))
+    platform = yaml.safe_load((ROOT / "config/platform.yaml").read_text(encoding="utf-8"))
+    route = platform["route"]
+    pole = config["pole"]
+    # Получаем сегменты траектории
+    #segments = checked_route_segments(route, pole)
+    if config["cargo_count"] < 6:
+        raise ValueError("cargo_count must be at least 6")
+    directories = ("models/materials/scripts", "models/materials/textures", "worlds", "ground_truth")
+    for directory in directories:
+        (ROOT / directory).mkdir(parents=True, exist_ok=True)
+
+    # Инициаоирем мир
+    sdf = ET.Element("sdf", version="1.6")
+    world = add_world(sdf)
+    # Добавляем метки aruco
+    materials = []
+    marker_positions = add_ground_markers(world, materials)
+    # Инициалируем область грузов
+    area = PlacementArea(rng, marker_positions, route, pole)
+    # Доьавлем столб
+    pole_link = add_model_link(world, "pole", *pole)
+    add_part(pole_link, "pole", "cylinder", (POLE_RADIUS, 3), "0 0 1.5 0 0 0", "0.4 0.4 0.4 1")
+    rows = [("pole", "pole", *pole, 1.5, "", "")]
+    # Добавляем грузы, контейрнеы и платфорому
+    rows.extend(add_cargos(world, config["cargo_count"], rng, area))
+    rows.extend(add_containers(world, config["container_count"], rng, area, materials))
+    add_platform(world, route[0], materials)
+    # Загружаем описание текструр
+    material_path = ROOT / "models/materials/scripts/tzone.material"
+    material_path.write_text("\n".join(materials), encoding="utf-8")
+    # Сохрачнем положмения обьектов
+    world_path = ROOT / "worlds/polygon.world"
+    ET.ElementTree(sdf).write(world_path, encoding="utf-8", xml_declaration=True)
+    truth_path = ROOT / "ground_truth" / f"ground_truth_{seed}.csv"
+    with truth_path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        writer.writerow(("name", "type", "x", "y", "z_top_or_pole_center", "color", "shape_or_code"))
+        writer.writerows(rows)
+    print(f"Generated seed={seed}: {world_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed", type=int, default=42, help="Начальное значение генератора")
+    generate(parser.parse_args().seed)

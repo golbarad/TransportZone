@@ -1,25 +1,31 @@
-# B1 — nto_polygon
+# B1 — polygon
 
-Copy `nto_polygon` into `catkin_workspace/src`. ROS Noetic / Gazebo 11. On a standard Clover VM use its existing workspace instead. Install dependencies:
+# Добавление зависимотей
 
 ```bash
 sudo apt-get update
-sudo apt-get install python3-opencv python3-qrcode python3-yaml python3-numpy ros-noetic-gazebo-ros-pkgs
+sudo apt-get install python3-opencv python3-qrcode python3-yaml python3-numpy ros-noetic-gazebo-ros-pkgs ros-noetic-gazebo-dev
 python3 -c 'import cv2; assert hasattr(cv2,"aruco")'
 ```
-
-Inside Docker as root omit sudo. If ArUco is absent install a compatible OpenCV contrib build; do not overwrite Clover's ROS OpenCV libraries blindly.
+# Сборка проекта
 
 ```bash
 source /opt/ros/noetic/setup.bash
-cd /root/workspace/catkin_workspace # or actual workspace
+cd /root/workspace/catkin_workspace
+chmod +x src/polygon/scripts/*.py
 catkin_make
 source devel/setup.bash
-rosrun nto_polygon start_simulation.py --seed 42
 ```
 
-This runs the world and moving platform without a drone, headless by default. Add `--gui` only with a working display. For a standard Clover VM with Clover and PX4 already installed, use `rosrun nto_polygon start_simulation.py --seed 42 --gui --drone`. The launcher copies and adapts vendor launch XML to the package, not vendor files. Requires the upstream launch layout documented in https://github.com/CopterExpress/clover. Check camera, PX4, marker orientation and pose in your installed version. Docker base environment alone does not include Clover or PX4.
+# Запуск
+```bash
+rosrun polygon start_simulation.py --seed 42
+```
 
-`rostopic echo /platform/speed` shows commanded speed. `rqt_image_view` topic `/aruco_detect/debug` for flight checks. Stop launch before changing seed or configuration; only one instance per package directory is supported. Generated world contains absolute texture paths and is regenerated before each launch. Route is kinematic (set_model_state), wheels are decorative; landing contact and pose updates must be tested in Gazebo. The default route is a rectangle; changing route requires ensuring that it stays inside the field and avoids pole and drone spawn. Static objects are regenerated outside the route clearance. `ground_truth` is for judges only. CSV schema is a chosen format (not specified in B1); cargo and container z indicate top height. Platform ID 120 excluded from map. No B2 logic reads ground truth.
+Данная конфигурация запускает симуляцию мира и подвижной платформы  Для стандартной виртуальной машины (VM) Clover, в которой уже установлены Clover и PX4, выполните команду: `rosrun nto_polygon start_simulation.py --seed 42`. Скрипт запуска копирует и адаптирует XML-файлы конфигурации (launch-файлы) от поставщика в текущий пакет; исходные файлы поставщика при этом не затрагиваются. Требуется соблюдение структуры launch-файлов, описанной в документации: https://github.com/CopterExpress/clover. Проверьте ориентацию и положение камеры, PX4 и маркеров в вашей установленной версии. Базовый Docker-образ сам по себе не содержит Clover или PX4.
 
-Tested here: Python syntax, 80 map markers, XML structure, repeatability and change of CSV for seeds 42/43. ROS/Gazebo/PX4 runtime not available here. GUI, actual texture orientation, QR detection at altitude, localization and landing interaction are not verified. Video and clean VM acceptance must be completed separately.
+Команда `rostopic echo /platform/speed` позволяет увидеть заданную скорость. Для проверки в процессе полета используйте `rqt_image_view` с топиком `/aruco_detect/debug`. Перед изменением параметра `seed` или конфигурации необходимо остановить запущенный процесс; поддерживается только один экземпляр на директорию пакета. Генерируемый мир содержит абсолютные пути к текстурам и создается заново перед каждым запуском. Движение платформы задаётся кинематически через сервис `/platform/set_safe_state`. Колёса носят декоративный характер. Корректность контакта при посадке и обновления положения необходимо проверять непосредственно в Gazebo. По умолчанию платформа движется по прямоугольному маршруту; при его изменении убедитесь, что он проходит внутри рабочей зоны и не пересекается со столбами или точкой появления дрона. Статические объекты генерируются за пределами траектории движения. Данные `ground_truth` предназначены исключительно для судей. Используется формат CSV (спецификация в B1 отсутствует); для грузов и контейнеров координата `z` указывает на их верхнюю точку. Платформа с ID 120 исключена из карты. Логика этапа B2 не использует данные `ground_truth`.
+
+Защита от наезда входит в плагин Gazebo `libpolygon_platform_guard.so`. После первой сборки запустите симуляцию через `start_simulation.py`, чтобы генератор подключил плагин к миру. Если маршрут проходит слишком близко к столбу, генератор укажет проблемный участок. Во время движения плагин проверяет габариты физических тел перед каждым шагом, включая объекты, добавленные в Gazebo вручную. При занятом пути платформа остаётся на месте и публикует 0 м/с. Когда путь освобождается, движение продолжается с прежней точки.
+
+Проверены: синтаксис Python, наличие 80 маркеров на карте, структура XML-файлов, а также воспроизводимость и корректность обработки CSV-файлов для параметров `seed` 42 и 43. Среда выполнения ROS/Gazebo/PX4 в данном контексте недоступна. Графический интерфейс (GUI), фактическая ориентация текстур, распознавание QR-кодов с высоты, а также процессы локализации и взаимодействия при посадке не проверялись. Приемка (валидация) на основе видеозаписей и «чистой» виртуальной машины проводится отдельно.

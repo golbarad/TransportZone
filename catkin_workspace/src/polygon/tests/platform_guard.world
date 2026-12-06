@@ -1,0 +1,16 @@
+<sdf version="1.6">
+  <world name="guard_test">
+    <physics name="physics" type="ode"/>
+    <plugin name="platform_guard" filename="libpolygon_platform_guard.so">
+      <platform_radius>0.65</platform_radius>
+    </plugin>
+    <model name="floor">
+      <static>true</static><pose>0 0 -0.05 0 0 0</pose>
+      <link name="body"><collision name="ground"><geometry><box><size>10 10 0.1</size></box></geometry></collision></link>
+    </model>
+    <model name="mobile_platform">
+      <static>true</static>
+      <link name="body"><collision name="deck"><pose>0 0 0.36 0 0 0</pose><geometry><box><size>0.8 0.8 0.08</size></box></geometry></collision></link>
+    </model>
+  </world>
+</sdf>

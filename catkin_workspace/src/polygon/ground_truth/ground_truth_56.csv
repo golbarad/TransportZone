@@ -1,0 +1,11 @@
+name,type,x,y,z_top_or_pole_center,color,shape_or_code
+pole,pole,4.5,3.0,1.5,,
+cargo_0,cargo,6.7278,1.592,0.2,blue,cylinder
+cargo_1,cargo,4.4728,4.4241,0.2,yellow,cylinder
+cargo_2,cargo,3.5119,2.5731,0.2,red,triangle
+cargo_3,cargo,4.196,3.4948,0.2,green,triangle
+cargo_4,cargo,1.7538,5.4207,0.25,yellow,cube
+cargo_5,cargo,2.6858,5.3883,0.2,red,triangle
+container_0,container,5.5439,5.4173,0.1,,CNT-3989
+container_1,container,7.3878,2.5798,0.1,,CNT-0933
+container_2,container,3.5769,3.3556,0.1,,CNT-8400

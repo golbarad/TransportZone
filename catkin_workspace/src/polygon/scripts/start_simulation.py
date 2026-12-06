@@ -1,31 +1,80 @@
 #!/usr/bin/env python3
-import argparse, subprocess, sys, os
+"""Генерирует полигон и запускает Gazebo с опциональной моделью Clover."""
+
+import argparse
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
-import xml.etree.ElementTree as E
-ROOT=Path(__file__).resolve().parents[1]
-def package(name): return Path(subprocess.check_output(['rospack','find',name],text=True).strip())
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def package(name):
+    path = subprocess.check_output(["rospack", "find", name], text=True)
+    return Path(path.strip())
+
+def write_aruco_launch():
+    launch = ET.parse(package("clover") / "launch/aruco.launch")
+    root = launch.getroot()
+    for arg in root.findall("arg[@name='aruco_map']"):
+        arg.set("default", "true")
+    # Длина по умолчанию относится к посадочной метке. Размеры напольных меток задаёт карта.
+    for arg in root.findall("arg[@name='length']"):
+        arg.set("default", "0.4")
+    for param in root.findall("node[@name='aruco_map']/param[@name='map']"):
+        param.set("value", str(ROOT / "config/nto_map.txt"))
+
+    path = ROOT / "launch/generated_aruco.launch"
+    launch.write(path, encoding="utf-8")
+    return path
+
+
+def prepare_drone_launch():
+    launch = ET.parse(package("clover_simulation") / "launch/simulator.launch")
+    root = launch.getroot()
+    world_configured = False
+    for include in root.findall("include"):
+        source = include.get("file", "")
+        if "empty_world.launch" in source:
+            for arg in include.findall("arg[@name='world_name']"):
+                arg.set("value", str(ROOT / "worlds/polygon.world"))
+                world_configured = True
+        if source.endswith("/clover.launch"):
+            # Свой launch с картой полигона подключаем ниже. Два экземпляра ArUco конфликтуют.
+            for arg in include.findall("arg[@name='aruco']"):
+                include.remove(arg)
+            ET.SubElement(include, "arg", name="aruco", value="false")
+    if not world_configured:
+        raise RuntimeError("Unsupported simulator.launch: world_name not found")
+
+    aruco_path = write_aruco_launch()
+    ET.SubElement(root, "include", file=str(aruco_path))
+    node = ET.SubElement(
+        root, "node", pkg="polygon", type="platform_controller.py",
+        name="platform_controller", output="screen",
+    )
+    ET.SubElement(node, "rosparam", command="load", file=str(ROOT / "config/platform.yaml"))
+    path = ROOT / "launch/generated_simulation.launch"
+    launch.write(path, encoding="utf-8")
+    return path
+
+
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--seed',type=int,default=42); p.add_argument('--gui',action='store_true'); p.add_argument('--drone',action='store_true'); a=p.parse_args(); subprocess.check_call([sys.executable,str(ROOT/'scripts/generate_world.py'),'--seed',str(a.seed)])
-    if not a.drone: os.execvp('roslaunch',['roslaunch','nto_polygon','polygon.launch','gui:='+str(a.gui).lower()])
-    # Adapt a copy of upstream launch; leave vendor files unchanged.
-    sim=E.parse(package('clover_simulation')/'launch/simulator.launch'); root=sim.getroot(); found=False
-    for inc in root.findall('include'):
-        if 'empty_world.launch' in inc.get('file',''):
-            for arg in inc.findall('arg'):
-                if arg.get('name')=='world_name': arg.set('value',str(ROOT/'worlds/polygon.world')); found=True
-        if inc.get('file','').endswith('/clover.launch'):
-            # Disable built-in ArUco and launch configured copy separately.
-            for arg in list(inc.findall('arg')):
-                if arg.get('name')=='aruco': inc.remove(arg)
-            E.SubElement(inc,'arg',name='aruco',value='false')
-    if not found: raise RuntimeError('Unsupported simulator.launch: world_name not found')
-    ar=E.parse(package('clover')/'launch/aruco.launch'); arroot=ar.getroot()
-    for arg in arroot.findall('arg'):
-        if arg.get('name')=='aruco_map': arg.set('default','true')
-        if arg.get('name')=='length': arg.set('default','0.4')
-    for node in arroot.findall('node'):
-        if node.get('name')=='aruco_map':
-            for param in node.findall('param'):
-                if param.get('name')=='map': param.set('value',str(ROOT/'config/nto_map.txt'))
-    arpath=ROOT/'launch/generated_aruco.launch'; ar.write(arpath,encoding='utf-8'); E.SubElement(root,'include',file=str(arpath)); node=E.SubElement(root,'node',pkg='nto_polygon',type='platform_controller.py',name='platform_controller',output='screen'); E.SubElement(node,'rosparam',command='load',file=str(ROOT/'config/platform.yaml')); path=ROOT/'launch/generated_simulation.launch'; sim.write(path,encoding='utf-8'); os.execvp('roslaunch',['roslaunch',str(path),'gui:='+str(a.gui).lower()])
-if __name__=='__main__': main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed", type=int, default=42, help="Начальное значение генератора")    
+    #parser.add_argument("--drone", action="store_true", help="Подключить модель Clover")
+    args = parser.parse_args()
+
+    generator = ROOT / "scripts/generate_world.py"
+    subprocess.check_call([sys.executable, str(generator), "--seed", str(args.seed)])
+    #target = [str(prepare_drone_launch())] if args.drone else ["polygon", "polygon.launch"]
+    target = ["polygon", "polygon.launch"]
+    # roslaunch получает сигналы терминала напрямую и останавливает дочерние узлы по Ctrl+C.
+    os.execvp("roslaunch", ["roslaunch", *target])
+
+
+if __name__ == "__main__":
+    main()

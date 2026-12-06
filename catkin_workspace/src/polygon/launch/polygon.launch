@@ -1,10 +1,9 @@
 <launch>
-  <arg name="gui" default="false"/>
   <include file="$(find gazebo_ros)/launch/empty_world.launch">
-    <arg name="world_name" value="$(find nto_polygon)/worlds/polygon.world"/>
-    <arg name="gui" value="$(arg gui)"/>
+    <arg name="world_name" value="$(find polygon)/worlds/polygon.world"/>
+    <arg name="gui" value="true"/>
   </include>
-  <node pkg="nto_polygon" type="platform_controller.py" name="platform_controller" output="screen">
-    <rosparam command="load" file="$(find nto_polygon)/config/platform.yaml"/>
+  <node pkg="polygon" type="platform_controller.py" name="platform_controller" output="screen">
+    <rosparam command="load" file="$(find polygon)/config/platform.yaml"/>
   </node>
 </launch>

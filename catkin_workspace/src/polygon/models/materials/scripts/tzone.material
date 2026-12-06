@@ -1,0 +1,2047 @@
+
+        material TZone/aruco_0
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_0.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_1
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_1.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_2
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_2.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_3
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_3.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_4
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_4.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_5
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_5.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_6
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_6.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_7
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_7.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_8
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_8.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_9
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_9.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_10
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_10.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_11
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_11.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_12
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_12.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_13
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_13.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_14
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_14.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_15
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_15.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_16
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_16.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_17
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_17.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_18
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_18.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_19
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_19.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_20
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_20.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_21
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_21.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_22
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_22.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_23
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_23.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_24
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_24.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_25
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_25.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_26
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_26.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_27
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_27.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_28
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_28.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_29
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_29.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_30
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_30.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_31
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_31.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_32
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_32.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_33
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_33.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_34
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_34.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_35
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_35.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_36
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_36.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_37
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_37.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_38
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_38.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_39
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_39.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_40
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_40.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_41
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_41.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_42
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_42.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_43
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_43.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_44
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_44.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_45
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_45.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_46
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_46.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_47
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_47.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_48
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_48.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_49
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_49.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_50
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_50.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_51
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_51.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_52
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_52.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_53
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_53.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_54
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_54.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_55
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_55.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_56
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_56.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_57
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_57.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_58
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_58.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_59
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_59.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_60
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_60.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_61
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_61.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_62
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_62.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_63
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_63.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_64
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_64.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_65
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_65.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_66
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_66.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_67
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_67.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_68
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_68.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_69
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_69.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_70
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_70.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_71
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_71.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_72
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_72.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_73
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_73.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_74
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_74.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_75
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_75.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_76
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_76.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_77
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_77.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_78
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_78.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_79
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_79.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_0
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_0.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_1
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_1.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_2
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_2.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_3
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_3.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_4
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_4.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_5
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_5.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_6
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_6.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/container_7
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture container_7.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
+
+        material TZone/aruco_120
+        {
+            technique
+            {
+                pass
+                {
+                    lighting off
+                    depth_write on
+
+                    cull_hardware none
+                    cull_software none
+
+                    texture_unit
+                    {
+                        texture aruco_120.png
+                        filtering none
+                        tex_address_mode clamp
+                    }
+                }
+            }
+        }
+        
