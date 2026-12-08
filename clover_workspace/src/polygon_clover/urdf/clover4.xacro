@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<robot name="clover" xmlns:xacro="http://ros.org/wiki/xacro">
+  <!--
+    Модель Clover 4 для полигона: та же база и те же датчики, что в
+    clover_description/urdf/clover/clover4.xacro, но нижняя камера снимает
+    1600x1200 — с высоты 1–1,5 м так читаются метки поля и QR-коды.
+    Файл не включает штатный clover4.xacro целиком: иначе камера 320x240
+    создавалась бы повторно на том же звене main_camera.
+  -->
+  <xacro:arg name="rangefinder" default="true"/>
+  <xacro:arg name="led" default="true"/>
+  <xacro:arg name="gps" default="false"/>
+  <xacro:arg name="maintain_camera_rate" default="false"/>
+  <xacro:arg name="use_clover_physics" default="false"/>
+
+  <xacro:include filename="$(find clover_description)/urdf/clover/clover4_base.xacro"/>
+  <xacro:include filename="$(find clover_description)/urdf/sensors/rpi_cam.urdf.xacro"/>
+  <xacro:include filename="$(find clover_description)/urdf/sensors/distance_sensor.urdf.xacro"/>
+  <xacro:include filename="$(find clover_description)/urdf/leds/led_strip.xacro"/>
+
+  <!-- Нижняя камера полигона -->
+  <xacro:rpi_cam name="main_camera" parent="base_link"
+                 x="0.055" y="0" z="-0.03" roll="0" pitch="${pi / 2}" yaw="0"
+                 width="1600" height="1200" rate="20"
+                 do_throttling="$(arg maintain_camera_rate)"/>
+
+  <!-- Дальномер: расстояние до поверхности под коптером -->
+  <xacro:if value="$(arg rangefinder)">
+    <xacro:distance_sensor parent="base_link" x="0.0" y="0.0" z="-0.04" roll="0" pitch="${pi / 2}" yaw="0"/>
+  </xacro:if>
+
+  <!-- Светодиодная лента -->
+  <xacro:if value="$(arg led)">
+    <xacro:led_strip
+      name="led"
+      parent="base_link"
+      radius="0.08"
+      bulb_radius="0.006"
+      led_count="58"
+      use_plugin="true"
+      z="-0.002"/>
+  </xacro:if>
+
+  <!-- GPS нужен только для сценариев вне полигона -->
+  <xacro:if value="$(arg gps)">
+    <gazebo>
+      <include>
+        <uri>model://gps</uri>
+        <pose>0.1 0 0 0 0 0</pose>
+        <name>gps0</name>
+      </include>
+      <joint name='gps0_joint' type='fixed'>
+        <child>gps0::link</child>
+        <parent>base_link</parent>
+      </joint>
+    </gazebo>
+  </xacro:if>
+</robot>

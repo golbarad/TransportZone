@@ -1,0 +1,5 @@
+<launch>
+  <!-- Полный запуск полигона: мир с тележкой и дроном Clover. -->
+  <include file="$(find polygon)/launch/polygon.launch"/>
+  <include file="$(find polygon)/launch/drone.launch"/>
+</launch>

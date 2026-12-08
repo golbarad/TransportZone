@@ -198,17 +198,17 @@ class PlacementArea:
         Класс инкапсулирующий полигон c обьектами
         Хранит занятые места, общие для грузов и контейнеров одного мира.
     """
-    def __init__(self, rng, marker_positions, route, pole):
+    def __init__(self, rng, marker_positions, segments, pole):
         """
            @ rng — генератор для выбора свободных координат.
            @ marker_positions — центры напольных меток (x, y) в метрах.
-           @ segments — проверенные отрезки замкнутого маршрута платформы. ( route — вершины траектории платформы (x, y) в метрах. Последняя вершина соединяется с первой автоматически.)
+           @ segments — проверенные отрезки замкнутого маршрута платформы: пары точек (x, y) в метрах.
            @ pole  — координаты (x, y) центра столба в метрах. Место столба сразу помечается занятым.
         """
         self.rng = rng
         self.marker_positions = marker_positions
-        self.segments = list(zip(route, route[1:] + route[:1]))
-        #self.segments = segments
+        #self.segments = list(zip(route, route[1:] + route[:1]))
+        self.segments = segments
         self.occupied = [(*pole, POLE_RADIUS)]
 
     def reserve_place(self, radius):
@@ -253,13 +253,51 @@ def add_world(sdf):
     return world
 
 
+def marker_positions():
+    """
+        Возвращает центры напольных меток в порядке их идентификаторов: 10 столбцов на 8 строк.
+    """
+    return [(x, y) for y in range(8) for x in range(10)]
+
+
+def checked_drone_spawn(drone, segments, pole):
+    """
+        Проверяет точку появления дрона, заданную в config/drone.yaml.
+        Штатный clover_description/launch/spawn_drone.launch ставит модель в (0, 0, 0.3),
+        поэтому точка обязана совпадать с центром метки spawn_marker, а метка — с началом координат.
+        @ drone  — параметры из config/drone.yaml.
+        @ segments  — отрезки маршрута тележки в порядке обхода.
+        @ pole  — координаты (x, y) столба.
+    """
+    marker_id = drone["spawn_marker"]
+    if isinstance(marker_id, bool) or not isinstance(marker_id, int):
+        raise ValueError("drone.spawn_marker должен быть целым числом")
+    positions = marker_positions()
+    if not 0 <= marker_id < len(positions):
+        raise ValueError(f"drone.spawn_marker={marker_id} вне диапазона 0..{len(positions) - 1}")
+    point = positions[marker_id]
+    if point != (0, 0):
+        raise ValueError(f"Метка {marker_id} имеет центр {point}, а штатный спавн ставит дрон в (0, 0)")
+    clearance = float(drone["spawn_clearance"])
+    if clearance <= 0:
+        raise ValueError("drone.spawn_clearance должен быть положительным")
+    for start, end in segments:
+        if distance_segment(point, start, end) < clearance:
+            raise ValueError(
+                f"Точка появления дрона {point} ближе {clearance} м к маршруту {start} — {end}"
+            )
+    if math.dist(point, pole) < clearance + POLE_RADIUS:
+        raise ValueError(f"Точка появления дрона {point} ближе {clearance} м к столбу {pole}")
+    return point
+
+
 def add_ground_markers(world, materials):
     """
         Размещает напольные метки ArUco и записывает их карту в config/nto_map.txt.
         @ world  — элемент SDF <world>, в который добавляются модели.
         @ materials  — список, который пополняется определениями материалов напольных меток.
     """
-    positions = [(x, y) for y in range(8) for x in range(10)]
+    positions = marker_positions()
     map_lines = ["# id length x y z rot_z rot_y rot_x\n"]
     for marker_id, (x, y) in enumerate(positions):
         name = f"aruco_{marker_id}"
@@ -270,7 +308,7 @@ def add_ground_markers(world, materials):
         add_part(link, "tag", "plane", (0.34, 0.34), "0 0 0.001 0 0 0",
                 material=material, collision=False)
         map_lines.append(f"{marker_id} 0.3 {x} {y} 0 0 0 0\n")
-    (ROOT / "config/nto _map.txt").write_text("".join(map_lines), encoding="utf-8")
+    (ROOT / "config/nto_map.txt").write_text("".join(map_lines), encoding="utf-8")
     return positions
 
 
@@ -376,7 +414,10 @@ def generate(seed):
     route = platform["route"]
     pole = config["pole"]
     # Получаем сегменты траектории
-    #segments = checked_route_segments(route, pole)
+    segments = checked_route_segments(route, pole)
+    # Проверяем, что дрон появляется над меткой 0 вне маршрута и столба
+    drone = yaml.safe_load((ROOT / "config/drone.yaml").read_text(encoding="utf-8"))
+    checked_drone_spawn(drone, segments, pole)
     if config["cargo_count"] < 6:
         raise ValueError("cargo_count must be at least 6")
     directories = ("models/materials/scripts", "models/materials/textures", "worlds", "ground_truth")
@@ -388,9 +429,9 @@ def generate(seed):
     world = add_world(sdf)
     # Добавляем метки aruco
     materials = []
-    marker_positions = add_ground_markers(world, materials)
+    markers = add_ground_markers(world, materials)
     # Инициалируем область грузов
-    area = PlacementArea(rng, marker_positions, route, pole)
+    area = PlacementArea(rng, markers, segments, pole)
     # Доьавлем столб
     pole_link = add_model_link(world, "pole", *pole)
     add_part(pole_link, "pole", "cylinder", (POLE_RADIUS, 3), "0 0 1.5 0 0 0", "0.4 0.4 0.4 1")

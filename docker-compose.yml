@@ -12,8 +12,18 @@ services:
     stdin_open: true
     tty: true
 
+    ports:
+      - "8081:8080"
+
     volumes:
       - ./catkin_workspace:/workspace/catkin_workspace
+      - clover_workspace:/workspace/clover_workspace
+      - px4_workspace:/opt/PX4-Autopilot
 
-    working_dir: /workspace/catkin_workspace
+    working_dir: /workspace/catkin_workspace  
     command: sleep infinity
+
+volumes:
+  clover_workspace:
+  px4_workspace:
+

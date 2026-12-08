@@ -1,0 +1,8 @@
+<launch>
+  <!--
+    Точка входа из clover_workspace: вся логика добавления и управления дроном
+    живёт в пакете polygon, чтобы не расходились карта ArUco, параметры камеры
+    и запуск PX4. Мир Gazebo уже должен быть запущен.
+  -->
+  <include file="$(find polygon)/launch/drone.launch"/>
+</launch>

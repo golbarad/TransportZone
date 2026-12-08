@@ -1,0 +1,3 @@
+[submodule "clover_workspace/src/clover"]
+	path = clover_workspace/src/clover
+	url = https://github.com/CopterExpress/clover.git

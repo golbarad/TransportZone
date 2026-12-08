@@ -1,0 +1,16 @@
+Ожидаю ROS master в этом контейнере...
+Ожидаю connected=True от MAVROS...
+WARNING: no messages received and simulated time is active.
+Is /clock being published?
+Traceback (most recent call last):
+  File "/workspace/catkin_workspace/devel/lib/polygon/drone_controller.py", line 15, in <module>
+    exec(compile(fh.read(), python_script, 'exec'), context)
+  File "/workspace/catkin_workspace/src/polygon/scripts/drone_controller.py", line 162, in <module>
+    sys.exit(main())
+  File "/workspace/catkin_workspace/src/polygon/scripts/drone_controller.py", line 152, in main
+    Teleop().run()
+  File "/workspace/catkin_workspace/src/polygon/scripts/drone_controller.py", line 126, in run
+    if not all(math.isfinite(v) and v > 0 for v in (self.height, self.horizontal, self.vertical)):
+  File "/workspace/catkin_workspace/src/polygon/scripts/drone_controller.py", line 126, in <genexpr>
+    if not all(math.isfinite(v) and v > 0 for v in (self.height, self.horizontal, self.vertical)):
+TypeError: must be real number, not str

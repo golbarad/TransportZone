@@ -3,6 +3,7 @@
     <arg name="world_name" value="$(find polygon)/worlds/polygon.world"/>
     <arg name="gui" value="true"/>
   </include>
+  <!-- Запуск контроллер плтафомры. -->
   <node pkg="polygon" type="platform_controller.py" name="platform_controller" output="screen">
     <rosparam command="load" file="$(find polygon)/config/platform.yaml"/>
   </node>
