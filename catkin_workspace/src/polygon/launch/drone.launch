@@ -1,9 +1,10 @@
 <launch>
-  <!-- Добавляение дрона в уже запущенный Gazebo (polygon.launch):. -->
+  <!-- Добавляение дрона в полигон  -->
   <arg name="xacro" default="$(find xacro)/xacro $(find polygon_clover)/urdf/clover4.xacro"/>
+  <!---arg name="xacro" default="$(find xacro)/xacro $(find clover_description)/urdf/clover/clover4.xacro"/-->
   <arg name="mav_id" default="0"/>
 
-  <!-- Сервисы Clover и mavros без второго Gazebo и без второго PX4. -->
+  <!-- подключение сервисов clover и mavros. -->
   <group>
     <!-- Штатный vpe_publisher передаёт измерения карты в MAVROS. -->
     <remap from="/vpe_publisher/pose_cov" to="/aruco_map/pose"/>
@@ -14,26 +15,53 @@
     <param name="vpe_publisher/frame_id" value="aruco_map_detected"/>
   </group>
 
-  <!-- PX4 SITL: тот же запуск, что и в clover_simulation/simulator.launch. -->
+  <!-- Загрузка PX4 SITL: тот же запуск, что и в clover_simulation/simulator.launch. -->
   <node name="sitl_$(arg mav_id)" pkg="px4" type="px4" output="screen" required="true"
         args="$(find px4)/ROMFS/px4fmu_common -s etc/init.d-posix/rcS -i $(arg mav_id)">
     <env name="PX4_SIM_MODEL" value="clover"/>
     <env name="PX4_ESTIMATOR" value="ekf2"/>
   </node>
 
-  <!-- Штатный спавн ставит модель в (0, 0, 0.3) — центр метки 0. Генератор это проверяет. -->
+  <!-- Штатный спавн ставит модель в (0, 0, 0.3) — центр метки. -->
   <include file="$(find clover_description)/launch/spawn_drone.launch">
     <arg name="cmd" value="$(arg xacro)"/>
   </include>
 
-  <!-- Локализация по карте полигона: aruco_map нужен для полёта в map/aruco_map. -->
-  <include file="$(find polygon)/launch/drone_aruco.launch"/>
-  
-  <!-- Запуск контроллер дрона. -->
-  <node pkg="polygon"
-      type="drone_controller.py"
-      name="drone_controller"
-      output="screen">
-  <rosparam command="load" file="$(find polygon)/config/drone.yaml"/>
-</node>
+  <!-- Загрузка модуля opencv aruco .... 
+    Копия clover/launch/aruco.launch с картой полигона.
+    Ищет карту внутри aruco_pose по имени файла
+  -->
+  <node name="aruco_detect" pkg="nodelet" type="nodelet"
+        args="load aruco_pose/aruco_detect main_camera_nodelet_manager"
+        output="screen" clear_params="true" respawn="true">
+    <remap from="image_raw" to="main_camera/image_raw"/>
+    <remap from="camera_info" to="main_camera/camera_info"/>
+    <remap from="map_markers" to="aruco_map/map"/>
+    <!-- DICT_4X4_250 -->
+    <param name="dictionary" value="2"/> 
+    <param name="estimate_poses" value="true"/>
+    <param name="send_tf" value="true"/>
+    <param name="use_map_markers" value="true"/>
+    <param name="known_vertical" value="map"/>
+    <!-- Размер меток-/-->
+    <param name="length" value="0.4"/>
+    <param name="transform_timeout" value="0.1"/>
+    <param name="cornerRefinementMethod" value="2"/>
+    <!-- Доля от большей стороны кадра. 0.03 рассчитана на 640x480 -->
+    <param name="minMarkerPerimeterRate" value="0.01"/>
+  </node> 
+  <node name="aruco_map" pkg="nodelet" type="nodelet"
+        args="load aruco_pose/aruco_map main_camera_nodelet_manager"
+        output="screen" clear_params="true" respawn="true">
+    <remap from="image_raw" to="main_camera/image_raw"/>
+    <remap from="camera_info" to="main_camera/camera_info"/>
+    <remap from="markers" to="aruco_detect/markers"/>
+    <param name="type" value="map"/>
+    <param name="map" value="$(find polygon)/config/nto_map.txt"/>
+    <param name="known_vertical" value="map"/>
+    <param name="image_axis" value="true"/>
+    <param name="frame_id" value="aruco_map_detected"/>
+    <param name="markers/frame_id" value="aruco_map"/>
+    <param name="markers/child_frame_id_prefix" value="aruco_"/>
+  </node>
 </launch>

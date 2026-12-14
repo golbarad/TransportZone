@@ -1,0 +1,12 @@
+<launch>
+  <!-- Полный запуск полигона: мир с тележкой и дроном Clover. -->
+  <include file="$(find polygon)/launch/polygon.launch"/>
+  <include file="$(find polygon)/launch/drone.launch"/>
+  <node pkg="polygon"
+        type="autonomic_mission.py"
+        name="autonomic_mission"
+        output="screen"
+        required="true">
+    <param name="seed" value="$(arg seed)"/>
+  </node>
+</launch>

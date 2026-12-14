@@ -24,7 +24,7 @@ MOVES = {
 }
 ZERO = (0.0, 0.0, 0.0, 0.0)
 
-class Teleop:
+class CloverController:
     """Класс инкапсулирующий управление дроном и и телеметрию дрона."""
 
     def __init__(self):
@@ -179,7 +179,7 @@ class Teleop:
         while not rospy.is_shutdown() and time.monotonic() < deadline:
             state = self.telemetry("navigate_target")
             if state and state.connected and state.armed:
-                if math.hypot(state.x, state.y, state.z) <= 0.15:
+                if math.hypot(state.x, state.y, state.z) <= 0.15:   
                     return
             time.sleep(self.period)
         raise RuntimeError("Не удалось подтвердить достижение цели")
@@ -197,19 +197,19 @@ class Teleop:
         rospy.loginfo("Выход на высоту")
         self.wait_target(30 + 2 * self.height / self.vertical)
         # проходмся по участвкм траектории
-        for x, y in [*route, route[0]]:
-            state = self.telemetry("aruco_map")
-            if not state or not state.connected or not state.armed or not all(map(math.isfinite, (state.x, state.y, state.z))):
-                raise RuntimeError("Облёт прерван: нет положения коптера в aruco_map")
-            #считаем дистацнию до точки    
-            distance = math.dist((state.x, state.y, state.z), (x, y, self.height))
-            # Перемещаемся в точку
-            reply = self.navigate(x=x, y=y, z=self.height, yaw=math.nan,
-                                  speed=self.horizontal, frame_id="aruco_map", auto_arm=False)
-            if not reply.success:
-                raise RuntimeError(reply.message or "Clover отклонил цель")
-            self.wait_target(30 + 2 * distance / self.horizontal)
-        rospy.loginfo("Круг завершён. Коптер удерживает первую точку маршрута.")
+        # for x, y in [*route, route[0]]:
+        #     state = self.telemetry("aruco_map")
+        #     if not state or not state.connected or not state.armed or not all(map(math.isfinite, (state.x, state.y, state.z))):
+        #         raise RuntimeError("Облёт прерван: нет положения коптера в aruco_map")
+        #     #считаем дистацнию до точки    
+        #     distance = math.dist((state.x, state.y, state.z), (x, y, self.height))
+        #     # Перемещаемся в точку
+        #     reply = self.navigate(x=x, y=y, z=self.height, yaw=math.nan,
+        #                           speed=self.horizontal, frame_id="aruco_map", auto_arm=False)
+        #     if not reply.success:
+        #         raise RuntimeError(reply.message or "Clover отклонил цель")
+        #     self.wait_target(30 + 2 * distance / self.horizontal)
+        # rospy.loginfo("Круг завершён. Коптер удерживает первую точку маршрута.")
 
 
 def main():

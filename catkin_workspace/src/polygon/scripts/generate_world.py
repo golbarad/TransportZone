@@ -158,9 +158,9 @@ def marker(marker_id):
     """
     dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_250)
     if hasattr(cv2.aruco, "generateImageMarker"):
-        image = cv2.aruco.generateImageMarker(dictionary, marker_id, 600)
+        image = cv2.aruco.generateImageMarker(dictionary, marker_id, 600) 
     else:
-        image = cv2.aruco.drawMarker(dictionary, marker_id, 600)
+        image = cv2.aruco.drawMarker(dictionary, marker_id, 600) 
     return cv2.copyMakeBorder(image, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
 
 
@@ -240,11 +240,14 @@ def add_world(sdf):
         Создаёт обьект мира Gazebo с физикой ODE, солнцем и полом.
     """
     world = ET.SubElement(sdf, "world", name="transport_zone")
+    # Временное отклбчение теней
+    scene = ET.SubElement(world, "scene")
+    add_text(scene, "shadows", "false")    
     # Плагин проверки персчения со столбом
     #guard = ET.SubElement(world, "plugin", name="platform_guard", filename="libpolygon_platform_guard.so")
     #add_text(guard, "platform_radius", PLATFORM_RADIUS)
     physics = ET.SubElement(world, "physics", type="ode", name="physics")
-    add_text(physics, "max_step_size", 0.004)
+    add_text(physics, "max_step_size", 0.004) #0.01
     add_text(physics, "real_time_update_rate", 250)
     add_text(ET.SubElement(world, "include"), "uri", "model://sun")
     # Создаем обьект пола
