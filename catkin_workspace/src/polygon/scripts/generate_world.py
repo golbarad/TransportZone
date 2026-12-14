@@ -400,8 +400,9 @@ def add_platform(world, start, materials, deck_z):
         raise ValueError("deck_z должен быть выше верхней точки колёс (0.26 м)")
     # Кинематическое звено передаёт движение через трение при касании.
     link = add_model_link(world, "mobile_platform", *start, kinematic=True)
+    # Площадка платформы
     add_part(link, "deck", "box", (0.8, 0.8, thickness),
-             f"0 0 {deck_z - thickness / 2} 0 0 0", "0.2 0.4 0.8 1")
+             f"0 0 {deck_z - thickness / 2} 0 0 0", "0.6 0.6 0.6 1")
     chassis_height = deck_z - thickness - axle_z
     add_part(link, "chassis", "box", (0.65, 0.6, chassis_height),
              f"0 0 {axle_z + chassis_height / 2} 0 0 0", "0.2 0.2 0.2 1")

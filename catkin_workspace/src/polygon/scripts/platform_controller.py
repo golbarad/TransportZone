@@ -88,13 +88,12 @@ class PlatformController :
             now = rospy.get_time()
             # Считаем приращение координаты по приращению времени
             delta_time = max(0, now - previous_time)
-            speed = 0.4
-            direction = 1
-            # speed += direction * acceleration * delta_time
-            # if speed >= self.max_speed:
-            #     speed, direction = self.max_speed, -1
-            # elif speed <= self.min_speed:
-            #     speed, direction = self.min_speed, 1
+            #Пересчитываем скосрсть
+            speed += direction * acceleration * delta_time
+            if speed >= self.max_speed:
+                speed, direction = self.max_speed, -1
+            elif speed <= self.min_speed:
+                speed, direction = self.min_speed, 1
             next_distance = (distance + speed * delta_time) % self.route_length
             previous_time = now
             # Вычислываем позу

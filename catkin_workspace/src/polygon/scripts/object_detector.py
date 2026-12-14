@@ -212,10 +212,12 @@ class ObjectDetector:
 
     def _detect_cargos(self, frame, debug_img):
         """Ищет цветные грузы и классифицирует их форму (square, circle, triangle)."""
+        h_img, w_img = frame.shape[:2]
+        margin_x = int(w_img * 0.12)  # Игнорируем 12% у левого/правого края
+        margin_y = int(h_img * 0.12)  # Игнорируем 12% у верхнего/нижнего края
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         kernel = np.ones((5, 5), np.uint8)
         results = []
-
         for color_name, ranges in HSV_RANGES.items():
             mask = np.zeros(hsv.shape[:2], dtype=np.uint8)
             for low, high in ranges:
@@ -226,23 +228,27 @@ class ObjectDetector:
             contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             for cnt in contours:
                 area = cv2.contourArea(cnt)
-                if area < self.min_contour_area:
+                # Отсекаем мелкий шум и слишком крупные объекты (например, площадку платформы)
+                if not (self.min_contour_area <= area <= 45000):
+                    continue
+                # Отсекаем контуры, касающиеся краёв кадра (обрезанные или с сильной перспективой)
+                bx, by, bw, bh = cv2.boundingRect(cnt)
+                if bx < margin_x or by < margin_y or (bx + bw) > (w_img - margin_x) or (by + bh) > (h_img - margin_y):
                     continue
                 peri = cv2.arcLength(cnt, True)
                 if peri <= 0:
                     continue
-                approx = cv2.approxPolyDP(cnt, 0.04 * peri, True)
+                approx = cv2.approxPolyDP(cnt, 0.045 * peri, True)
                 circularity = 4 * math.pi * area / (peri * peri)
-
                 if len(approx) == 3:
                     shape = "triangle"
                 elif len(approx) == 4 and circularity < 0.85:
                     shape = "square"
-                elif circularity >= 0.78:
+                elif circularity >= 0.82:
                     shape = "circle"
                 else:
                     continue
-
+                # Расчитываем писелькные координаты центра масс контура (u, v) и добавляем в результаты
                 M = cv2.moments(cnt)
                 if M["m00"] == 0:
                     continue
@@ -250,12 +256,11 @@ class ObjectDetector:
                 v = M["m01"] / M["m00"]
                 label = f"cargo:{color_name}_{shape}"
                 results.append((label, u, v))
-
                 bgr = DEBUG_COLORS[color_name]
                 cv2.drawContours(debug_img, [cnt], -1, bgr, 3)
                 cv2.circle(debug_img, (int(u), int(v)), 5, bgr, -1)
                 cv2.putText(debug_img, f"{color_name} {shape}", (int(u) - 50, int(v) - 12),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, bgr, 2)
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, bgr, 2)    
         return results
 
     def process_detections(self, _event=None):
@@ -328,13 +333,61 @@ class ObjectDetector:
 
 
     def get_clustered_objects(self):
-        """Возвращает итоговый список [(label, np.array([x, y])), ...] после кластеризации."""
         with self._lock:
             if not self.projected_xy:
                 return []
             xy_arr = np.array(self.projected_xy, dtype=float)
             labels_arr = np.array(self.projected_labels)
         return cluster_points(xy_arr, labels_arr, self.r_merge, self.r_min)
+
+
+        def get_clustered_objects(self):
+        """Возвращает итоговый список [(label, np.array([x, y])), ...] после кластеризации."""
+        with self._lock:
+            if not self.projected_xy:
+                return []
+            xy_arr = np.array(self.projected_xy, dtype=float)
+            labels_arr = list(self.projected_labels)
+        #Кластеризуем qr-коды
+        qr_mask = [lbl.startswith("qr:") for lbl in labels_arr]
+        result = []
+        if any(qr_mask):
+            qr_xy = xy_arr[qr_mask]
+            qr_lbls = np.array([l for l, m in zip(labels_arr, qr_mask) if m])
+            result.extend(cluster_points(qr_xy, qr_lbls, self.r_merge, self.r_min))
+        
+        # Ккластеризуем грузы по цвету,  форму выбираем голосованием
+        cargo_clusters = []  # [color, cx, cy, count, shape_votes_dict]
+        r2 = self.r_merge * self.r_merge
+        for (x, y), lbl in zip(xy_arr, labels_arr):
+            if not lbl.startswith("cargo:"):
+                continue
+            color, shape = lbl.split(":", 1)[1].split("_", 1)
+            best_idx = -1
+            best_d2 = float("inf")
+            for idx, cl in enumerate(cargo_clusters):
+                if cl[0] != color:
+                    continue
+                d2 = (x - cl[1]) ** 2 + (y - cl[2]) ** 2
+                if d2 <= r2 and d2 < best_d2:
+                    best_idx = idx
+                    best_d2 = d2
+            if best_idx < 0:
+                cargo_clusters.append([color, float(x), float(y), 1, {shape: 1}])
+            else:
+                cl = cargo_clusters[best_idx]
+                cl[3] += 1
+                cl[1] += (float(x) - cl[1]) / cl[3]
+                cl[2] += (float(y) - cl[2]) / cl[3]
+                cl[4][shape] = cl[4].get(shape, 0) + 1
+
+        for color, cx, cy, count, votes in cargo_clusters:
+            if count < self.r_min:
+                continue
+            best_shape = max(votes.items(), key=lambda kv: kv[1])[0]
+            result.append((f"cargo:{color}_{best_shape}", np.array([cx, cy], dtype=np.float64)))
+
+        return result
 
 
 def build_map(detections, telemetry, K, dist, R_bc, t_bc):
@@ -344,7 +397,7 @@ def build_map(detections, telemetry, K, dist, R_bc, t_bc):
         detections: [(tau, label, u, v), ...]
         telemetry:  [(t, x, y, z, roll, pitch, yaw), ...]
         K, dist:    параметры камеры
-        R_bc, t_bc: поворот и смщение камеры
+        R_bc, t_bc: поворот и смщение камерsы
         Возвращает: {(tau, label): {'xy': (x', y'), 'C': (3,), 'd': (3,)}}
     """
     # Сортируем детекции
