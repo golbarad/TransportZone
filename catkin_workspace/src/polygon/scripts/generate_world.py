@@ -104,14 +104,16 @@ def add_part(link, name, shape, dimensions, pose, color=None, material=None, col
         add_geometry(collider, shape, dimensions)
 
 
-def add_model_link(world, name, x, y, z=0):
-    """
-        Создаёт статическую модель с одним звеном в коордианатх x  y  z 
-    """
+def add_model_link(world, name, x, y, z=0, *, kinematic=False):
+    """Создаёт модель с одним статическим или кинематическим звеном."""
     model = ET.SubElement(world, "model", name=name)
-    add_text(model, "static", "true")
+    add_text(model, "static", "false" if kinematic else "true")
     add_text(model, "pose", f"{x} {y} {z} 0 0 0")
-    return ET.SubElement(model, "link", name="body")
+    link = ET.SubElement(model, "link", name="body")
+    if kinematic:
+        add_text(link, "kinematic", "true")
+        add_text(link, "gravity", "false")
+    return link
 
 
 def texture(name, image, materials):
@@ -384,25 +386,33 @@ def add_containers(world, count, rng, area, materials):
     return rows
 
 
-def add_platform(world, start, materials):
+def add_platform(world, start, materials, deck_z):
     """
         Создаёт модель платформы с колёсами и посадочной меткой ArUco 120.
         @ world — элемент SDF <world>, в который добавляются модели.
         @ start  — начальные координаты платформы (x, y) в метрах.
+        @ deck_z — высота верхней поверхности в метрах.
         @ materials  — список, в который добавляется описание материала посадочной метки.
     """
-    # Добавлем модель рамы
-    link = add_model_link(world, "mobile_platform", *start)
-    add_part(link, "deck", "box", (0.8, 0.8, 0.08), "0 0 .36 0 0 0", "0.2 0.4 0.8 1")
-    add_part(link, "chassis", "box", (0.65, 0.6, 0.18), "0 0 .22 0 0 0", "0.2 0.2 0.2 1")
-    # Добавлем колеса
+    axle_z = 0.13
+    thickness = 0.08
+    if not math.isfinite(deck_z) or deck_z <= 2 * axle_z:
+        raise ValueError("deck_z должен быть выше верхней точки колёс (0.26 м)")
+    # Кинематическое звено передаёт движение через трение при касании.
+    link = add_model_link(world, "mobile_platform", *start, kinematic=True)
+    add_part(link, "deck", "box", (0.8, 0.8, thickness),
+             f"0 0 {deck_z - thickness / 2} 0 0 0", "0.2 0.4 0.8 1")
+    chassis_height = deck_z - thickness - axle_z
+    add_part(link, "chassis", "box", (0.65, 0.6, chassis_height),
+             f"0 0 {axle_z + chassis_height / 2} 0 0 0", "0.2 0.2 0.2 1")
+    # Колёса остаются на полу при изменении deck_z.
     for x in (-0.24, 0.24):
         for y in (-0.36, 0.36):
-            add_part(link, f"wheel_{x}_{y}", "cylinder", (0.13, 0.1),
-                     f"{x} {y} .13 1.5707963 0 0", "0.08 0.08 0.08 1")
+            add_part(link, f"wheel_{x}_{y}", "cylinder", (axle_z, 0.1),
+                     f"{x} {y} {axle_z} 1.5707963 0 0", "0.08 0.08 0.08 1")
     # Добавляем маркер с ID 120
     material = texture("aruco_120", marker(120), materials)
-    add_part(link, "landing", "plane", (0.48, 0.48), "0 0 .401 0 0 0",
+    add_part(link, "landing", "plane", (0.48, 0.48), f"0 0 {deck_z + 0.001} 0 0 0",
              material=material, collision=False)
 
 
@@ -442,7 +452,7 @@ def generate(seed):
     # Добавляем грузы, контейрнеы и платфорому
     rows.extend(add_cargos(world, config["cargo_count"], rng, area))
     rows.extend(add_containers(world, config["container_count"], rng, area, materials))
-    add_platform(world, route[0], materials)
+    add_platform(world, route[0], materials, float(drone["deck_z"]))
     # Загружаем описание текструр
     material_path = ROOT / "models/materials/scripts/tzone.material"
     material_path.write_text("\n".join(materials), encoding="utf-8")

@@ -5,6 +5,7 @@ import math
 import time
 from enum import Enum, auto
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import rospy
@@ -12,12 +13,20 @@ import tf2_ros
 from clover.srv import GetTelemetry, Navigate, SetVelocity, SetYawRate
 from mavros_msgs.msg import ExtendedState
 from mavros_msgs.srv import CommandBool
+from sensor_msgs.msg import Range
 from std_srvs.srv import Trigger
 
 from object_detector import ObjectDetector
 from clover_controller import CloverController
 
 ROOT = Path(__file__).resolve().parents[1]
+
+class SurfaceRange(NamedTuple):
+    """Замер высоты и начало непрерывного наблюдения одной поверхности."""
+    stamp: float
+    height: float
+    since: float
+
 
 class MissionState(Enum):
     """Cостояния автономной миссии."""
@@ -34,8 +43,17 @@ class AutonomousMission:
     """Класс инкапсулирующий автомамт состояний автономной миссии."""
 
     def __init__(self):
+        # Задержка от команды navigate до перемещения дрона за движущейся целью, с.
+        self.NAVIGATION_LAG = 0.85
         self.seed = int(rospy.get_param("~seed", 42))
+        # получаем высоту полёта и высоту площадки платформы из параметров ROS
         self.flight_z = float(rospy.get_param("~flight_height", 1.35))
+        self.deck_z = float(rospy.get_param("~deck_z"))
+        self.landing_lead_time = float(rospy.get_param("~landing_lead_time", 0.35))
+        if not 0 < self.deck_z < self.flight_z - 0.25:
+            raise ValueError("deck_z должен быть положительным и ниже высоты полёта минимум на 0.25 м")
+        if not math.isfinite(self.landing_lead_time) or self.landing_lead_time < 0:
+            raise ValueError("landing_lead_time должен быть конечным и неотрицательным")
         self.pole_pos = rospy.get_param("~pole", None)  # [x, y] если задано параметром
         self.pole_clearance = 0.85  # Запас > 0.7 м по ТЗ
         # Инициализация контроллера дрона
@@ -54,6 +72,29 @@ class AutonomousMission:
         self.last_p120 = None        # (t, x, y)
         self.p120_vel = (0.0, 0.0)   # (vx, vy)
         self.landing_coords = None   # (x, y) в момент касания
+        self.surface_range = None
+        self.range_sub = rospy.Subscriber("/rangefinder/range", Range, self._on_range, queue_size=1)
+
+    def _on_range(self, msg):
+        if not math.isfinite(msg.range) or not msg.min_range <= msg.range <= msg.max_range:
+            self.surface_range = None
+            return
+        # В clover4.xacro дальномер закреплён на 4 см ниже центра корпуса.
+        height = msg.range + 0.04
+        stamp = msg.header.stamp.to_sec()
+        prev = self.surface_range
+        # При сходе с края расстояние до пола скачком возрастает на высоту платформы.
+        since = stamp
+        if (prev is not None and 0 < stamp - prev.stamp <= 0.3
+                and height - prev.height < self.deck_z / 2):
+            since = prev.since
+        self.surface_range = SurfaceRange(stamp, height, since)
+
+    def _recent_range(self, now):
+        sample = self.surface_range
+        if sample is not None and 0 <= now - sample.stamp <= 0.3:
+            return sample
+        return None
 
     def get_camera_center_xy(self):
         """Получает текущие (x, y) центра камеры из ObjectDetector."""
@@ -78,22 +119,26 @@ class AutonomousMission:
         #
         stamp = tf_msg.header.stamp.to_sec()
         now = rospy.get_time()
-        if now - stamp > max_age:
+        if not 0 <= now - stamp <= max_age:
             return None
-        #
         t = tf_msg.transform.translation
         x, y, z = float(t.x), float(t.y), float(t.z)
-        # Оценка скорости платформы (с экспоненциальным сглаживанием)
+        if not all(map(math.isfinite, (x, y, z))):
+            return None
+        # Оцеyниваем скорости платформы (с экспоненциальным сглаживанием)
         if self.last_p120 is not None:
             dt = stamp - self.last_p120[0]
-            if 0.05 < dt < 1.5:
+            if dt >= 1.5 or dt < 0:
+                self.p120_vel = (0.0, 0.0)
+            elif dt >= 0.15:
                 vx = (x - self.last_p120[1]) / dt
                 vy = (y - self.last_p120[2]) / dt
-                alpha = 0.35
-                self.p120_vel = (
-                    alpha * vx + (1 - alpha) * self.p120_vel[0],
-                    alpha * vy + (1 - alpha) * self.p120_vel[1],
-                )
+                # После восстановления карты TF может скакнуть на несколько метров.
+                if math.hypot(vx, vy) <= 1.0 :
+                    alpha = 0.30
+                    self.p120_vel = (alpha * vx + (1 - alpha) * self.p120_vel[0],alpha * vy + (1 - alpha) * self.p120_vel[1],)
+            else:
+                return (stamp, x, y, z)
         self.last_p120 = (stamp, x, y)
         return (stamp, x, y, z)
 
@@ -103,10 +148,7 @@ class AutonomousMission:
         for label, center in clusters:
             x, y = float(center[0]), float(center[1])
             # Проверяем, не объявляли ли уже этот объект
-            already = any(
-                lbl == label and math.hypot(x - ax, y - ay) < 0.5
-                for lbl, ax, ay in self.announced_objects
-            )
+            already = any(lbl == label and math.hypot(x - ax, y - ay) < 0.5 for lbl, ax, ay in self.announced_objects)
             if already:
                 continue
             self.announced_objects.append((label, x, y))
@@ -191,7 +233,9 @@ class AutonomousMission:
         self.state = MissionState.SURVEY
 
     def handle_survey(self):
+        """ Обследование полигона по заданной траектории с поиском объектов."""
         rospy.loginfo("STATE: SURVEY — обследование полигона.")
+        # Загружаем траекторию обследования
         waypoints = self.load_track()
         for x, y in waypoints:
             if rospy.is_shutdown():
@@ -199,7 +243,6 @@ class AutonomousMission:
             self.controller.fly_to(x, y, self.flight_z, speed=self.controller.survey_speed)
             self.controller.wait_target(timeout=25.0, tol=0.25, on_tick=self.check_and_print_found_objects)
             self.check_and_print_found_objects()
-
         self.detector.stop()
         self.check_and_print_found_objects()
         self.state = MissionState.SEARCH_PLATFORM
@@ -230,6 +273,7 @@ class AutonomousMission:
         rospy.logwarn("Платформа не найдена за круг, повторяю поиск...")
 
     def handle_track_platform(self):
+        """Сопровождени платформы"""
         rospy.loginfo("STATE: TRACK_PLATFORM — сопровождение ID 120 не менее 15 с (вывод 5 Гц).")
         rate = rospy.Rate(5)  # Ровно 5 Гц для вывода PLATFORM ...
         track_start = rospy.get_time()
@@ -251,14 +295,10 @@ class AutonomousMission:
                 # Коррекция курса по разнице между центром камеры и меткой 120 + упреждение по скорости
                 err_x = px - cam[0]
                 err_y = py - cam[1]
-                target_x = drone.x + err_x + vx * 0.4
-                target_y = drone.y + err_y + vy * 0.4
-                self.controller.fly_to(target_x, target_y, self.flight_z, speed=0.6)
-
-                print(
-                    f"PLATFORM x={px:.2f} y={py:.2f} v={speed:.2f} dist={dist:.2f}",
-                    flush=True,
-                )
+                target_x = drone.x + err_x + vx * self.NAVIGATION_LAG
+                target_y = drone.y + err_y + vy * self.NAVIGATION_LAG
+                self.controller.fly_to(target_x, target_y, self.flight_z, speed=0.8)
+                print(f"PLATFORM x={px:.2f} y={py:.2f} v={speed:.2f} dist={dist:.2f}",flush=True,)
 
                 if now - track_start >= 16.0 and dist <= 0.25:
                     rospy.loginfo("Сопровождение завершено (%.1f с), переход к посадке.", now - track_start)
@@ -273,66 +313,130 @@ class AutonomousMission:
                     return
             rate.sleep()
 
+
     def handle_landing(self):
-        rospy.loginfo("STATE: LANDING — посадка на движущуюся платформу.")
+        """Выравнивается с упреждением, снижается над платформой и передаёт посадку PX4."""
+        rospy.loginfo("STATE: LANDING — посадка на платформу ID 120.")
         rate = rospy.Rate(10)
         current_z = self.flight_z
-        deck_z = 0.40
-        last_seen = rospy.get_time()
-        aligned_at = None
+        deck_z = self.deck_z
+        last_seen = previous_time = rospy.get_time()
+        last_marker = None
+        aligned_since = None
+        stationary_since = None
+        stationary = False
+        descending = False
+        deck_sample_at = None
         self.landing_coords = None
 
         while not rospy.is_shutdown():
-            p120 = self.get_platform_120()
-            cam = self.get_camera_center_xy()
+            marker = self.get_platform_120(max_age=0.35)
             drone = self.controller.telemetry("aruco_map")
             if drone is not None and drone.connected and (not drone.armed or drone.mode == "AUTO.LAND"):
                 break
-            if (drone is None or not drone.connected
-                    or not all(map(math.isfinite, (drone.x, drone.y, drone.z)))):
+            if (drone is None or not drone.connected or not all(map(math.isfinite, (drone.x, drone.y, drone.z)))):
+                aligned_since = None
+                stationary_since = None
+                descending = False
                 rate.sleep()
                 continue
-
             now = rospy.get_time()
-            visible = p120 is not None and cam is not None and all(map(math.isfinite, (*p120, *cam)))
-            if visible:
-                last_seen, px, py, _ = p120
-                vx, vy = self.p120_vel
-                dist = math.hypot(cam[0] - px, cam[1] - py)
-                aligned_at = last_seen if dist < 0.20 else None
-
-            # Вблизи площадки метка может выйти из кадра. Только недавнее
-            # центрирование разрешает передать финальное снижение автопилоту.
-            if (aligned_at is not None and 0 <= now - aligned_at <= 1.0
-                    and drone.z <= deck_z + 0.25):
-                try:
-                    accepted = self.controller.land()
-                except rospy.ServiceException as error:
-                    rospy.logwarn("Нет ответа /land: %s. Проверяю состояние PX4.", error)
+            dt = min(0.2, max(0.0, now - previous_time))
+            previous_time = now
+            sample = self._recent_range(now)
+            height = sample.height if sample is not None else drone.z - deck_z
+            vx, vy = self.p120_vel
+            speed = math.hypot(vx, vy)
+            if marker is not None:
+                if marker[0] - last_seen > 1.0:
+                    stationary_since = aligned_since = None
+                    descending = False
+                last_marker = marker
+                last_seen = marker[0]
+                # Определяем движение до снижения. Вблизи поверхности скачки TF
+                # создают ложную скорость даже у неподвижной метки.
+                if not descending:
+                    if speed >= 0.05:
+                        stationary_since = None
+                    elif stationary_since is None:
+                        stationary_since = last_seen
+                    stationary = stationary_since is not None and last_seen - stationary_since >= 0.4
+            # На малой высоте метка не помещается в кадр. Проверяем последнюю
+            # подтверждённую точку до сброса выравнивания по тайм-ауту.
+            if marker is None and descending and stationary and height <= 0.65:
+                _, px, py, _ = last_marker
+                if math.hypot(drone.x - px, drone.y - py) <= 0.15:
+                    rospy.loginfo("Метка вышла из кадра над неподвижной площадкой, h=%.2f м. "
+                                  "Завершаю посадку через PX4.", height)
                     break
-                if not accepted:
-                    rospy.logerr("Clover отклонил посадку. Проверяю состояние PX4.")
-                break
-
-            if visible:
-                if dist < 0.22:
-                    current_z = max(deck_z + 0.12, current_z - 0.04)
-                target_x = drone.x + (px - cam[0]) + vx * 0.35
-                target_y = drone.y + (py - cam[1]) + vy * 0.35
-                self.controller.fly_to(target_x, target_y, current_z, speed=0.5)
-            elif now - last_seen > 3.0:
-                rospy.logwarn("Метка потеряна при снижении, возвращаюсь к поиску.")
+            age = max(0.0, now - last_seen)
+            if age > 3.0:
+                rospy.logwarn("Метка потеряна, h=%.2f м над уровнем площадки, возвращаюсь к поиску.", height)
                 self.controller.fly_to(drone.x, drone.y, self.flight_z, speed=0.5)
                 self.controller.wait_target(timeout=15.0)
                 self.state = MissionState.SEARCH_PLATFORM
                 return
+            if marker is None and (not descending or age > 1.0):
+                if age > 1.0:
+                    descending = False
+                    aligned_since = None
+                rate.sleep()
+                continue
+            # Компенсируем задержку кадра и целимся центром дрона.
+            _, px, py, pz = last_marker
+            if stationary:
+                vx = vy = speed = 0.0
+            center_x = px + vx * age
+            center_y = py + vy * age
+            center_error = math.hypot(drone.x - center_x, drone.y - center_y)
+            lead = min(self.landing_lead_time, 0.16 / max(speed, 1e-6))
+            aim_x = center_x + vx * lead
+            aim_y = center_y + vy * lead
+            error = math.hypot(drone.x - aim_x, drone.y - aim_y)
+            # Порверям отклонение от цетнра перед снижением
+            if center_error > 0.21 or error > 0.18:
+                descending = False
+                aligned_since = None
+                deck_sample_at = None
+            elif not descending:
+                if error > 0.12:
+                    aligned_since = None
+                elif aligned_since is None:
+                    aligned_since = last_seen
+                elif last_seen - aligned_since >= 0.4:
+                    descending = True
+                    rospy.loginfo("Начинаю снижение, h=%.2f м, упреждение %.2f м.", height, speed * lead)
+            # Привязываем дальномер к площадке, пока видна метка
+            if (marker is not None and sample is not None and center_error <= 0.18
+                    and abs(drone.z - pz - sample.height) <= 0.15):
+                deck_sample_at = sample.stamp
+            # Над неподвижной платформой можно передать снижение PX4 раньше.
+            # Движущуюся продолжаем сопровождать до 25 см над поверхностью.
+            land_height = 0.65 if stationary else 0.25
+            if descending and error <= 0.12 and height <= land_height:
+                rospy.loginfo("Передаю посадку PX4, h=%.2f м, ошибка по XY %.2f м.", height, error)
+                break
+            # На последних сантиметрах разрешаем короткий прогноз по последнему
+            # кадру. На большей высоте ждём свежую метку без дальнейшего снижения.
+            final_approach = (descending and age <= 0.6 and error <= 0.12
+                              and height <= 0.35)
+            if marker is not None or final_approach:
+                if descending:
+                    current_z = max(deck_z + 0.12, current_z - 0.32 * dt)
+                # Компенсация отставания регулятора не входит в требуемое упреждение.
+                self.controller.fly_to(aim_x + vx * self.NAVIGATION_LAG,
+                                       aim_y + vy * self.NAVIGATION_LAG, current_z, speed=0.8)
             rate.sleep()
-
         if not rospy.is_shutdown():
-            self._wait_for_touchdown(deck_z)
+            if drone.armed and drone.mode != "AUTO.LAND":
+                try:
+                    if not self.controller.land():
+                        rospy.logerr("Clover отклонил посадку. Проверяю состояние PX4.")
+                except rospy.ServiceException as exc:
+                    rospy.logwarn("Нет ответа /land: %s. Проверяю состояние PX4.", exc)
+            self._wait_for_touchdown(deck_z, deck_sample_at)
 
-    def _wait_for_touchdown(self, deck_z):
-        """После запроса /land не отправляем цели и не отключаем моторы вручную."""
+    def _wait_for_touchdown(self, deck_z, deck_sample_at=None):
         rospy.loginfo("Ожидаю подтверждения посадки и выключения моторов от PX4.")
         deadline = time.monotonic() + 30.0
         touchdown = None
@@ -349,15 +453,19 @@ class AutonomousMission:
             drone = self.controller.telemetry("aruco_map")
             if drone is None or not drone.connected:
                 continue
-            # ON_GROUND бывает и на полу. Проверяем высоту центра модели
-            # относительно площадки только после подтверждения контакта PX4.
-            if not all(map(math.isfinite, (drone.x, drone.y, drone.z))):
+            if not all(map(math.isfinite, (drone.x, drone.y))):
                 continue
-            if not deck_z - 0.10 <= drone.z <= deck_z + 0.20:
+            # После потери напольных меток z в aruco_map может резко измениться.
+            sample = self._recent_range(rospy.get_time())
+            if deck_sample_at is not None and sample is not None:
+                on_deck = sample.since <= deck_sample_at and sample.height <= 0.18
+            else:
+                on_deck = deck_z - 0.10 <= drone.z <= deck_z + 0.20
+            if not on_deck:
                 touchdown = None
                 if drone.armed:
                     continue
-                rospy.logwarn("Посадка вне высоты платформы (z=%.2f м), не засчитываю.", drone.z)
+                rospy.logwarn("Контакт с площадкой не подтверждён (z=%.2f м), не засчитываю.", drone.z)
                 self.state = MissionState.REPORT
                 return
             if touchdown is None:
@@ -375,7 +483,7 @@ class AutonomousMission:
             self.state = MissionState.REPORT
 
     def handle_wait_on_platform(self):
-        rospy.loginfo("STATE: WAIT_ON_PLATFORM — удержание на движущейся платформе (>= 5 с).")
+        rospy.loginfo("STATE: WAIT_ON_PLATFORM — удержание на платформе (>= 5 с).")
         start = rospy.get_time()
         rate = rospy.Rate(5)
         while not rospy.is_shutdown() and (rospy.get_time() - start) < 6.0:

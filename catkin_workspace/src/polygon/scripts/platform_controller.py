@@ -45,10 +45,11 @@ class PlatformController :
         return segments
 
 
-    def state_at_distance(self,segments, distance):
-        """Вычисляет позу платформы в заданной точке пути.
+    def state_at_distance(self, segments, distance, speed):
+        """Вычисляет позу и скорость платформы в заданной точке пути.
             @ segments  — отрезки  в порядке обхода маршрута. 
             @ distance  — пройденное расстояние в метрах от начала текущего круга в пределах одного оборота.
+            @ speed — скорость вдоль маршрута в м/с.
         """
         # Опредляем растяние от начала последнего сегмента до текущей точки
         for start, end, length in segments:
@@ -65,6 +66,9 @@ class PlatformController :
         state.reference_frame = "world"
         state.pose.position.x = start[0] + fraction * dx
         state.pose.position.y = start[1] + fraction * dy
+        # Скорость поверхности нужна Gazebo для расчёта трения при посадке.
+        state.twist.linear.x = speed * dx / length
+        state.twist.linear.y = speed * dy / length
         # Для поворота вокруг вертикали достаточно задать компоненты кватерниона z и w.
         state.pose.orientation.z = math.sin(yaw / 2)
         state.pose.orientation.w = math.cos(yaw / 2)
@@ -84,15 +88,17 @@ class PlatformController :
             now = rospy.get_time()
             # Считаем приращение координаты по приращению времени
             delta_time = max(0, now - previous_time)
-            speed += direction * acceleration * delta_time
-            if speed >= self.max_speed:
-                speed, direction = self.max_speed, -1
-            elif speed <= self.min_speed:
-                speed, direction = self.min_speed, 1
+            speed = 0.4
+            direction = 1
+            # speed += direction * acceleration * delta_time
+            # if speed >= self.max_speed:
+            #     speed, direction = self.max_speed, -1
+            # elif speed <= self.min_speed:
+            #     speed, direction = self.min_speed, 1
             next_distance = (distance + speed * delta_time) % self.route_length
             previous_time = now
             # Вычислываем позу
-            state = self.state_at_distance(self.segments, next_distance)
+            state = self.state_at_distance(self.segments, next_distance, speed)
             try:
                 result = self.set_state(state)
                 if result.success:

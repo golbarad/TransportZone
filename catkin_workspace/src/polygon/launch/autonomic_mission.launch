@@ -7,7 +7,7 @@
         type="autonomic_mission.py"
         name="autonomic_mission"
         output="screen"
-        required="true">
+        required="false">
     <rosparam command="load" file="$(find polygon)/config/drone.yaml"/>
     <param name="seed" value="$(arg seed)"/>
   </node>
