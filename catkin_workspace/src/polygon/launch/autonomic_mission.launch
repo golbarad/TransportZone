@@ -1,4 +1,5 @@
 <launch>
+  <arg name="seed" default="42"/>
   <!-- Полный запуск полигона: мир с тележкой и дроном Clover. -->
   <include file="$(find polygon)/launch/polygon.launch"/>
   <include file="$(find polygon)/launch/drone.launch"/>
@@ -7,6 +8,7 @@
         name="autonomic_mission"
         output="screen"
         required="true">
+    <rosparam command="load" file="$(find polygon)/config/drone.yaml"/>
     <param name="seed" value="$(arg seed)"/>
   </node>
 </launch>

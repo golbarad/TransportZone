@@ -21,9 +21,6 @@ class PlatformController :
         if not self.period > 0:
             raise ValueError("period must be positive")
         self.route_length = sum(length for _, _, length in self.segments)
-        self.mean_speed = (self.min_speed + self.max_speed) / 2
-        self.amplitude = (self.max_speed - self.min_speed) / 2
-        self.speed = self.min_speed
         self.speed_publisher = rospy.Publisher("/platform/speed", Float64, queue_size=10, latch=True)
         self.speed_publisher.publish(0.0)
         #move_service = "/platform/set_safe_state"
@@ -77,25 +74,24 @@ class PlatformController :
         """
             Обновляет позу платформы в Gazebo по времени симуляции.
         """
-        acceleration = 0.03;distance = 0.0; direction = 1; speed = 0
-        previous_time = 0
-        start_time = previous_time = rospy.get_time()
+        distance = 0.0
+        speed = self.min_speed
+        direction = 1
+        # Один период включает разгон до максимума и торможение до минимума.
+        acceleration = 2 * (self.max_speed - self.min_speed) / self.period
+        previous_time = rospy.get_time()
         while not rospy.is_shutdown():
             now = rospy.get_time()
-            elapsed = now - start_time
             # Считаем приращение координаты по приращению времени
             delta_time = max(0, now - previous_time)
-            # Пересчитыаем скрость
-            #speed = mean_speed + amplitude * math.sin(2 * math.pi * elapsed / period)
             speed += direction * acceleration * delta_time
             if speed >= self.max_speed:
                 speed, direction = self.max_speed, -1
             elif speed <= self.min_speed:
                 speed, direction = self.min_speed, 1
-            # Счиаетм дистанцию
             next_distance = (distance + speed * delta_time) % self.route_length
             previous_time = now
-            # Вычислляем позу
+            # Вычислываем позу
             state = self.state_at_distance(self.segments, next_distance)
             try:
                 result = self.set_state(state)

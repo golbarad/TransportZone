@@ -8,15 +8,17 @@ import time
 import rospy
 from clover.srv import GetTelemetry, Navigate, SetVelocity, SetYawRate
 from mavros_msgs.msg import EstimatorStatus
+from mavros_msgs.srv import CommandBool
 from std_srvs.srv import Trigger
 
+ZERO = (0.0, 0.0, 0.0, 0.0)
 
 class CloverController:
     """Класс инкапсулирующий управление дроном и и телеметрию дрона."""
 
     def __init__(self):
-        rospy.init_node("drone_controller")
         self.horizontal = rospy.get_param("~horizontal_speed", 0.3)
+        self.survey_speed = rospy.get_param("~survey_speed", 0.7)
         self.vertical = rospy.get_param("~vertical_speed", 0.25)
         self.yaw_rate = rospy.get_param("~yaw_rate", 0.6)
         self.height = rospy.get_param("~takeoff_height", 2.2)
@@ -114,9 +116,9 @@ class CloverController:
             raise rospy.ROSInterruptException("Ожидание положения остановлено")
         raise RuntimeError("PX4 не подтвердил готовность положения. Проверьте /mavros/estimator_status")
 
-    def takeoff(self):
+    def takeoff(self, height=None):
         """Взлетает на рабочую высоту; повторный взлёт при armed игнорируется."""
-        state = self.telemetry()
+        state = self.telemetry("map")
         if state is None or not state.connected:
             print("Нет связи с PX4, взлёт отменён")
             return
@@ -124,18 +126,35 @@ class CloverController:
             print("Аппарат уже в воздухе")
             return
         self.landing = False
-        # Выходим в точку 0 0 h
-        reply = self.navigate(x=0.0, y=0.0, z=self.height, yaw=math.nan, speed=self.vertical, frame_id="body", auto_arm=True)
+        # Вертикальный взлёт над текущей точкой без ожидания нового TF body -> map.
+        if not all(map(math.isfinite, (state.x, state.y, state.z))):
+            raise RuntimeError("Нет координат для взлёта в системе map")
+        climb = self.height if height is None else height
+        reply = self.navigate(x=state.x, y=state.y, z=state.z + climb,
+                              yaw=math.nan, speed=self.vertical, frame_id="map", auto_arm=True)
         print(reply.message or ("Команда взлёта принята" if reply.success else "Взлёт не удался"))
         return reply.success
 
+    def fly_to(self, x, y, z, speed):
+        reply = self.navigate(x=x, y=y, z=z, yaw=math.nan, speed=speed,
+                              frame_id="aruco_map", auto_arm=False)
+        if not reply.success:
+            raise RuntimeError(reply.message or "Не удалось задать цель")
+
+    def disarm(self):
+        arming = self.service("/mavros/cmd/arming", CommandBool)
+        if not arming(False).success:
+            raise RuntimeError("PX4 отклонил выключение моторов")
+        self.armed = False
+
     def land(self):
-        """Запускает посадку и обнуляет заданную скорость."""
+        """Возвращает True, когда Clover подтвердил переход в AUTO.LAND."""
         self.direction = ZERO
         self.publish()
-        self.landing = True
         reply = self.land_service()
+        self.landing = reply.success
         print(reply.message or ("Посадка выполняется" if reply.success else "Посадка не удалась"))
+        return reply.success
 
     def status(self):
         """Печатает положение и режим аппарата."""
@@ -160,13 +179,15 @@ class CloverController:
         self.set_velocity(velocity)
         self.set_yaw_rate(turn * self.yaw_rate)
 
-    def wait_target(self, timeout):
+    def wait_target(self, timeout, tol=0.15, on_tick=None):
         """Ждёт достижения текущей цели до timeout секунд."""
         deadline = time.monotonic() + timeout
         while not rospy.is_shutdown() and time.monotonic() < deadline:
+            if on_tick is not None:
+                on_tick()
             state = self.telemetry("navigate_target")
             if state and state.connected and state.armed:
-                if math.hypot(state.x, state.y, state.z) <= 0.15:
+                if math.hypot(state.x, state.y, state.z) <= tol:
                     return
             time.sleep(self.period)
         raise RuntimeError("Не удалось подтвердить достижение цели")

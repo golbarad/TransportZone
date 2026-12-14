@@ -10,12 +10,12 @@ import numpy as np
 import rospy
 import tf2_ros
 from clover.srv import GetTelemetry, Navigate, SetVelocity, SetYawRate
-from mavros_msgs.msg import EstimatorStatus
+from mavros_msgs.msg import ExtendedState
 from mavros_msgs.srv import CommandBool
 from std_srvs.srv import Trigger
 
-from object_detector import CargoDetector
-from colver_controller import CloverController
+from object_detector import ObjectDetector
+from clover_controller import CloverController
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,14 +34,14 @@ class AutonomousMission:
     """Класс инкапсулирующий автомамт состояний автономной миссии."""
 
     def __init__(self):
-        #self.seed = int(rospy.get_param("~seed", 42))
+        self.seed = int(rospy.get_param("~seed", 42))
         self.flight_z = float(rospy.get_param("~flight_height", 1.35))
         self.pole_pos = rospy.get_param("~pole", None)  # [x, y] если задано параметром
         self.pole_clearance = 0.85  # Запас > 0.7 м по ТЗ
         # Инициализация контроллера дрона
         self.controller = CloverController()
         # Инициализация детектора
-        self.detector = ObjetcDetector(self.controller, r_merge=0.4, r_min=3)
+        self.detector = ObjectDetector(self.controller, r_merge=0.4, r_min=3)
         # Иницилазация TF для отслеживания посадочной метки c ID 120 
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer)
@@ -56,7 +56,7 @@ class AutonomousMission:
         self.landing_coords = None   # (x, y) в момент касания
 
     def get_camera_center_xy(self):
-        """Получает текущие (x, y) центра камеры из ObjetcDetector"""
+        """Получает текущие (x, y) центра камеры из ObjectDetector."""
         if hasattr(self.detector, "get_camera_center"):
             cam = self.detector.get_camera_center()
             if cam is not None:
@@ -118,7 +118,7 @@ class AutonomousMission:
                 color, shape = parts[0], parts[1]
                 print(f"FOUND CARGO {color} {shape} x={x:.2f} y={y:.2f}", flush=True)
 
-   def load_track(self):
+    def load_track(self):
         """Загружает траекторию обследования из route и добавляет обход опоры."""
         raw_route = rospy.get_param("~route", None)
         if not raw_route or len(raw_route) < 2:
@@ -162,10 +162,31 @@ class AutonomousMission:
         return math.hypot(p[0] - proj_x, p[1] - proj_y) < radius
 
     # -------------------- Состояния State Machine --------------------
+    def wait_aruco_map(self, timeout=30.0):
+        """Дожидается привязки карты и координат в том же узле Clover, что принимает цели."""
+        deadline = time.monotonic() + timeout
+        rospy.loginfo("Ожидаю привязки aruco_map к map после взлёта")
+        while not rospy.is_shutdown() and time.monotonic() < deadline:
+            if self.tf_buffer.can_transform("map", "aruco_map", rospy.Time(0)):
+                state = self.controller.telemetry("aruco_map")
+                if (state is not None and state.connected and state.armed
+                        and all(map(math.isfinite, (state.x, state.y, state.z)))):
+                    rospy.loginfo("Координаты в aruco_map получены")
+                    return
+            time.sleep(0.1)
+        if rospy.is_shutdown():
+            raise rospy.ROSInterruptException("Ожидание aruco_map остановлено")
+        raise RuntimeError(
+            f"За {timeout:g} с не получены координаты в aruco_map. "
+            "Проверьте /aruco_detect/markers, /aruco_map/pose и /vpe_publisher."
+        )
 
     def handle_takeoff(self):
         self.mission_start_sim = rospy.get_time()
-        self.controller.takeoff(self.flight_z)
+        if not self.controller.takeoff(self.flight_z):
+            raise RuntimeError("Не удалось начать взлёт")
+        self.controller.wait_target(timeout=30.0)
+        self.wait_aruco_map()
         self.detector.start()
         self.state = MissionState.SURVEY
 
@@ -256,45 +277,102 @@ class AutonomousMission:
         rospy.loginfo("STATE: LANDING — посадка на движущуюся платформу.")
         rate = rospy.Rate(10)
         current_z = self.flight_z
-        deck_z = 0.40  # Высота площадки платформы по ТЗ (0.3..0.5 м)
+        deck_z = 0.40
+        last_seen = rospy.get_time()
+        aligned_at = None
+        self.landing_coords = None
 
         while not rospy.is_shutdown():
             p120 = self.get_platform_120()
             cam = self.get_camera_center_xy()
             drone = self.controller.telemetry("aruco_map")
-            if drone is None:
+            if drone is not None and drone.connected and (not drone.armed or drone.mode == "AUTO.LAND"):
+                break
+            if (drone is None or not drone.connected
+                    or not all(map(math.isfinite, (drone.x, drone.y, drone.z)))):
                 rate.sleep()
                 continue
 
-            if p120 is not None and cam is not None:
-                _, px, py, _ = p120
+            now = rospy.get_time()
+            visible = p120 is not None and cam is not None and all(map(math.isfinite, (*p120, *cam)))
+            if visible:
+                last_seen, px, py, _ = p120
                 vx, vy = self.p120_vel
                 dist = math.hypot(cam[0] - px, cam[1] - py)
+                aligned_at = last_seen if dist < 0.20 else None
 
-                # Плавное снижение только когда дрон достаточно точно над центром метки
+            # Вблизи площадки метка может выйти из кадра. Только недавнее
+            # центрирование разрешает передать финальное снижение автопилоту.
+            if (aligned_at is not None and 0 <= now - aligned_at <= 1.0
+                    and drone.z <= deck_z + 0.25):
+                try:
+                    accepted = self.controller.land()
+                except rospy.ServiceException as error:
+                    rospy.logwarn("Нет ответа /land: %s. Проверяю состояние PX4.", error)
+                    break
+                if not accepted:
+                    rospy.logerr("Clover отклонил посадку. Проверяю состояние PX4.")
+                break
+
+            if visible:
                 if dist < 0.22:
                     current_z = max(deck_z + 0.12, current_z - 0.04)
-
                 target_x = drone.x + (px - cam[0]) + vx * 0.35
                 target_y = drone.y + (py - cam[1]) + vy * 0.35
                 self.controller.fly_to(target_x, target_y, current_z, speed=0.5)
-
-                # Момент касания площадки: выключаем моторы
-                if drone.z <= deck_z + 0.20 and dist < 0.20:
-                    self.landing_coords = (px, py)
-                    self.controller.disarm()
-                    rospy.loginfo("Касание платформы! Моторы выключены в (%.2f, %.2f).", px, py)
-                    self.state = MissionState.WAIT_ON_PLATFORM
-                    return
-            else:
-                # Если на самом финале снижения метка ушла из поля зрения (слишком близко к камере)
-                if drone.z <= deck_z + 0.25 and self.last_p120 is not None:
-                    self.landing_coords = (self.last_p120[1], self.last_p120[2])
-                    self.controller.disarm()
-                    rospy.loginfo("Финальное касание и выключение моторов.")
-                    self.state = MissionState.WAIT_ON_PLATFORM
-                    return
+            elif now - last_seen > 3.0:
+                rospy.logwarn("Метка потеряна при снижении, возвращаюсь к поиску.")
+                self.controller.fly_to(drone.x, drone.y, self.flight_z, speed=0.5)
+                self.controller.wait_target(timeout=15.0)
+                self.state = MissionState.SEARCH_PLATFORM
+                return
             rate.sleep()
+
+        if not rospy.is_shutdown():
+            self._wait_for_touchdown(deck_z)
+
+    def _wait_for_touchdown(self, deck_z):
+        """После запроса /land не отправляем цели и не отключаем моторы вручную."""
+        rospy.loginfo("Ожидаю подтверждения посадки и выключения моторов от PX4.")
+        deadline = time.monotonic() + 30.0
+        touchdown = None
+        while not rospy.is_shutdown() and time.monotonic() < deadline:
+            try:
+                status = rospy.wait_for_message("/mavros/extended_state", ExtendedState, timeout=1.5)
+            except rospy.ROSInterruptException:
+                return
+            except rospy.ROSException:
+                continue
+            if status.landed_state != ExtendedState.LANDED_STATE_ON_GROUND:
+                touchdown = None
+                continue
+            drone = self.controller.telemetry("aruco_map")
+            if drone is None or not drone.connected:
+                continue
+            # ON_GROUND бывает и на полу. Проверяем высоту центра модели
+            # относительно площадки только после подтверждения контакта PX4.
+            if not all(map(math.isfinite, (drone.x, drone.y, drone.z))):
+                continue
+            if not deck_z - 0.10 <= drone.z <= deck_z + 0.20:
+                touchdown = None
+                if drone.armed:
+                    continue
+                rospy.logwarn("Посадка вне высоты платформы (z=%.2f м), не засчитываю.", drone.z)
+                self.state = MissionState.REPORT
+                return
+            if touchdown is None:
+                touchdown = (drone.x, drone.y)
+            if drone.armed:
+                continue
+            self.landing_coords = touchdown
+            rospy.loginfo("PX4 подтвердил посадку, моторы выключены.")
+            self.state = MissionState.WAIT_ON_PLATFORM
+            return
+
+        if not rospy.is_shutdown():
+            rospy.logerr("За 30 с не удалось подтвердить посадку на платформу и выключение моторов. "
+                         "Записываю отчёт без координат посадки.")
+            self.state = MissionState.REPORT
 
     def handle_wait_on_platform(self):
         rospy.loginfo("STATE: WAIT_ON_PLATFORM — удержание на движущейся платформе (>= 5 с).")
@@ -350,7 +428,9 @@ class AutonomousMission:
             MissionState.REPORT: self.handle_report,
         }
         while not rospy.is_shutdown() and self.state != MissionState.DONE:
-            handlers[self.state]()
+            # получеам хендлер соотвтуеущий текущему стосянию и вызываем его
+            handler = handlers[self.state]
+            handler()
 
 def main():
     rospy.init_node("autonomic_mission")

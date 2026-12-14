@@ -3,7 +3,8 @@
 
 import math
 import threading
-from collections import deque
+from bisect import bisect_left, bisect_right
+from collections import defaultdict, deque
 
 import cv2
 import numpy as np
@@ -12,7 +13,10 @@ import tf2_ros
 from cv_bridge import CvBridge
 from sensor_msgs.msg import CameraInfo, Image
 
-from c2_solve_clover import cluster_points, get_object_position
+try:
+    import zxingcpp
+except ImportError:
+    zxingcpp = None
 
 
 # Диапазоны HSV для четырёх цветов грузов (OpenCV: H in [0..179], S,V in [0..255])
@@ -52,7 +56,7 @@ def wrap_pi(x):
 
 """ Перевод углов эйлера в матрицу  поворота дрона """
 def euler_to_R(phi, theta, psi):
-    #R = Rz(psi) * Ry(theta) * Rx(phi) 
+    #R = Rz(psi) * Ry(theta) * Rx(phi)
     cphi, sphi = np.cos(phi),  np.sin(phi)
     ctheta, stheta = np.cos(theta), np.sin(theta)
     cpsi, spsi = np.cos(psi),   np.sin(psi)
@@ -65,8 +69,7 @@ def euler_to_R(phi, theta, psi):
 class ObjectDetector:
     """
     Распознаёт грузы и QR-коды с нижней камеры Clover, синхронизирует детекции
-    с телеметрией в кольцевых буферах и вычисляет физические координаты (X, Y)
-    в системе aruco_map через c2_solve_clover.get_object_position.
+    с телеметрией в кольцевых буферах и вычисляет физические координаты (X, Y) в системе aruco_map.
     """
 
     def __init__(self, controller, r_merge=0.4, r_min=3,
@@ -76,32 +79,27 @@ class ObjectDetector:
         self.r_min = r_min
         self.min_contour_area = min_contour_area
         self.heights = {"qr": 0.1, "cargo": 0.2}
-
+        # Инициализируем детектора QR-кодов и буфера OpenCV
         self.bridge = CvBridge()
         self.qr_detector = cv2.QRCodeDetector()
         self.active = False
-
-        # Кольцевые буферы телеметрии и детекций
+        # Инициализируем кольцевые буферы телеметрии и детекций
         self.telem_buf = deque(maxlen=max_telem_len)
         self.det_buf = deque(maxlen=max_det_len)
         self._lock = threading.Lock()
-
-        # Накопитель спроецированных точек для итоговой кластеризации
+        # Инициализируем накопитель спроецированных точек для итоговой кластеризации
         self.projected_xy = []
         self.projected_labels = []
-
-        # Загрузка калибровки камеры и трансформации body -> main_camera_optical
+        # Загружаем калибровки камеры и трансформации body -> main_camera_optical
         self.K, self.dist, self.R_bc, self.t_bc = self._load_camera_params()
-
-        # Отладочный топик для rqt_image_view (обязателен для видео B2)
+        # Инициализируем отладочный топик для rqt_image_view
         self.debug_pub = rospy.Publisher("/mission_debug/image", Image, queue_size=1)
-
-        # Подписка на камеру и таймеры опроса телеметрии / синхронизации
-        self.image_sub = rospy.Subscriber(
-            "/main_camera/image_raw", Image, self._on_image, queue_size=1, buff_size=2**24
-        )
-        self.telem_timer = rospy.Timer(rospy.Duration(0.05), self._on_telemetry_timer)  # 20 Гц
-        self.sync_timer = rospy.Timer(rospy.Duration(0.1), self.process_detections)          # 10 Гц
+        # Инициализруем обработчик событий камеры
+        self.image_sub = rospy.Subscriber("/main_camera/image_raw", Image, self._on_image, queue_size=1, buff_size=2**24)
+        # Инициализируем таймеры для  чтения телеметрии 20 Гц
+        self.telem_timer = rospy.Timer(rospy.Duration(0.05), self._on_telemetry_timer)
+        # Инициализируем обработка детекций  20 Гц
+        self.sync_timer = rospy.Timer(rospy.Duration(0.1), self.process_detections)
 
     def _load_camera_params(self):
         """Получает K, dist из /main_camera/camera_info и R_bc, t_bc из TF."""
@@ -181,9 +179,24 @@ class ObjectDetector:
     def _detect_qr(self, frame, debug_img):
         """Ищет QR-коды формата CNT-NNNN на кадре."""
         results = []
-        ok, decoded_list, points, _ = self.qr_detector.detectAndDecodeMulti(frame)
-        if not ok or points is None:
-            return results
+        if zxingcpp is not None:
+            codes = zxingcpp.read_barcodes(frame, formats=zxingcpp.BarcodeFormat.QRCode)
+            decoded_list = [code.text for code in codes]
+            points = []
+            for code in codes:
+                p = code.position
+                corners = (p.top_left, p.top_right, p.bottom_right, p.bottom_left)
+                points.append(np.array([(c.x, c.y) for c in corners]))
+        elif hasattr(self.qr_detector, "detectAndDecodeMulti"):
+            ok, decoded_list, points, _ = self.qr_detector.detectAndDecodeMulti(frame)
+            if not ok:
+                return results
+        else:
+            # OpenCV 4.2 в ROS Noetic распознаёт один QR-код за вызов.
+            text, points, _ = self.qr_detector.detectAndDecode(frame)
+            if not text or points is None:
+                return results
+            decoded_list = [text]
         for text, pts in zip(decoded_list, points):
             text = text.strip()
             if not text.startswith("CNT-"):
@@ -291,7 +304,7 @@ class ObjectDetector:
                 while len(self.telem_buf) > 2:
                     self.telem_buf.popleft()
 
-        # Пакетный расчёт координат через c2_solve_clover.get_object_position
+        # Пакетный расчёт координат через get_object_position
         batch_res = get_object_position(
             heights=self.heights,
             r_merge=1e-6,
@@ -323,168 +336,171 @@ class ObjectDetector:
             labels_arr = np.array(self.projected_labels)
         return cluster_points(xy_arr, labels_arr, self.r_merge, self.r_min)
 
-    def build_map(detections, telemetry, K, dist, R_bc, t_bc):
-        """
-            Формирует набор параметров где каждой детекции соотвествиет 
-            центр и направление луча проведенного к обьекту
-            detections: [(tau, label, u, v), ...]  
-            telemetry:  [(t, x, y, z, roll, pitch, yaw), ...] 
-            K, dist:    параметры камеры
-            R_bc, t_bc: поворот и смщение камеры
-            Возвращает: {(tau, label): {'xy': (x', y'), 'C': (3,), 'd': (3,)}}
-        """
-        # Сортируем детекции
-        detections = sorted(detections, key=lambda r: r[0])
-        t_telem = np.array([r[0] for r in telemetry], dtype=float)
-        # Выделяем массивы точек и углов
-        tm_points = np.array([r[1:4] for r in telemetry], dtype=float)  # (N,3)
-        tm_angles = np.array([r[4:7] for r in telemetry], dtype=float)  # (N,3) roll,pitch,yaw
-        if len(t_telem) < 2 or len(detections) == 0:
-            return {}
-        # Отбрасываем детекции вне диапазона
-        d_times = [d[0] for d in detections]
-        left  = bisect_left(d_times,  t_telem[0])
-        right = bisect_right(d_times, t_telem[-1])
-        dets = detections[left:right]
-        if not dets:
-            return {}
-        #рассчитаем x' y' для текущей детекции (координаты с учетом дисторсии и матрицы камеры)
-        uv = np.array([[d[2], d[3]] for d in dets], dtype=np.float32).reshape(-1, 1, 2)
-        xy_rel = cv2.undistortPoints(uv, K, dist).reshape(-1, 2)
-        # Формруем наборы детекий
-        result = {}
-        N = len(t_telem)
-        j = 1  # указатель на правую запись пары
-        for k, (tau, label, u, v) in enumerate(dets):
-            # Определяем границы телеметрий между кторыми лежит детекция
-            while j < N - 1 and t_telem[j] < tau:
-                j += 1
-            i = j - 1
-            t0, t1 = t_telem[i], t_telem[j]
-            dt = t1 - t0
-            # Интерполируем координату
-            w = (tau - t0) / dt if dt > 0 else 0.0
-            p = tm_points[i] + w * (tm_points[j] - tm_points[i])
-            # Интерполируем углы по кратчайшей дуге
-            delta = wrap_pi(tm_angles[j] - tm_angles[i])
-            angles = tm_angles[i] + w * delta
-            # Формируем набор данных для детекции
-            R = euler_to_R(*angles)
-            C = p + R @ t_bc
-            d = R @ R_bc @ np.array([xy_rel[k,0], xy_rel[k,1], 1.0])
-            result[tau, label] = {"xy": (xy_rel[k,0], xy_rel[k,1]), "C": tuple(C), "d": tuple(d)}
-        return result
 
-        """
-            Кластризация детектированных точек.
-            xy: (M, 2) float — точки на плоскости z=h
-            r_merge : ширина кластера
-            r_min мнимальный размер кластера
-            Возвращает: список центров для найденых кластеров
-        """
-        def cluster_points(xy, labels, r_merge, r_min):
-            
-            # Словерь сетки:  ключ (метка, индекс ячейки X, индекс ячейки Y) 
-            # значение - индексы кластеров, центры которых сейчас лежат в ячейке.    
-            grid = defaultdict(set)
-            # Список кластеров  [label, центр_X, центр_Y, число_точек, ячейка_X, ячейка_Y].
-            clusters = []  # [label, cx, cy, count, gx, gy]
-            r2 = r_merge * r_merge
-            # Проходимся по всем детекциям
-            for (x, y), label in zip(xy, labels):
-                x, y = float(x), float(y)
-                # Определяем размеры ячейки, в которую попала новая точка.
-                gx = int(np.floor(x / r_merge))
-                gy = int(np.floor(y / r_merge))
-                # Ищем ближайший существующий кластер с той же label,
-                # если его центр удалён не более чем на r_merge.
-                best_id = -1
-                best_dist2 = float('inf')
-                #  Проверяем свою и 8 соседних ячеек (область 3 x 3):        
-                for cx in range(gx - 1, gx + 2):
-                    for cy in range(gy - 1, gy + 2):
-                        # Метка является частью ключа: разные label не объединяются.
-                        for idx in grid.get((label, cx, cy), ()):
-                            cluster = clusters[idx]
-                            # Считаем квадрат евклидова расстояния от точки до центра текущего  кластера
-                            dx = x - cluster[1]
-                            dy = y - cluster[2]
-                            dist2 = dx * dx + dy * dy
-                            if dist2 <= r2 and dist2 < best_dist2:
-                                # Запонимаем индекс и расстояние до ближайшего кластера
-                                best_id = idx
-                                best_dist2 = dist2
-                # Если подходящих кластеров нет: создаём кластер из одной точки.
-                if best_id < 0:
-                    idx = len(clusters)
-                    clusters.append([label, x, y, 1, gx, gy])
-                    # Добавляем центр нового кластера в пространственную сетку.
-                    grid[(label, gx, gy)].add(idx)
-                else:
-                    # Добавляем точку к найденному кластеру.
-                    cluster = clusters[best_id]
-                    cluster[3] += 1
-                    count = cluster[3]
-                    # Пересчитываем арифметическое среднее без хранения всех точек:
-                    # new_center = old_center + (point - old_center) / count.
-                    cluster[1] += (x - cluster[1]) / count
-                    cluster[2] += (y - cluster[2]) / count
-                    # После изменения центра кластер может перейти в другую ячейку.
-                    new_gx = int(np.floor(cluster[1] / r_merge))
-                    new_gy = int(np.floor(cluster[2] / r_merge))
-                    if (new_gx, new_gy) != (cluster[4], cluster[5]):
-                        # Удаляем индекс из старой ячейки и заносим в новую.
-                        grid[(label, cluster[4], cluster[5])].remove(best_id)
-                        grid[(label, new_gx, new_gy)].add(best_id)
-                        # Запоминаем новое положение центра в сетке.
-                        cluster[4] = new_gx
-                        cluster[5] = new_gy
-            # Формируем список подтверждённых объектов
-            result = []    
-            for cluster in clusters:
-                label, x, y, count  = cluster[0], cluster[1], cluster[2], cluster[3]
-                # Если количество детекций меньше минимального - кластер пропускается
-                if count < r_min:
-                    continue
-                # Добавляем подтверждённый объект в результат
-                center = np.array([x, y], dtype=np.float64)
-                result.append((label, center))
-            return result
+def build_map(detections, telemetry, K, dist, R_bc, t_bc):
+    """
+        Формирует набор параметров где каждой детекции соотвествиет
+        центр и направление луча проведенного к обьекту
+        detections: [(tau, label, u, v), ...]
+        telemetry:  [(t, x, y, z, roll, pitch, yaw), ...]
+        K, dist:    параметры камеры
+        R_bc, t_bc: поворот и смщение камеры
+        Возвращает: {(tau, label): {'xy': (x', y'), 'C': (3,), 'd': (3,)}}
+    """
+    # Сортируем детекции
+    detections = sorted(detections, key=lambda r: r[0])
+    t_telem = np.array([r[0] for r in telemetry], dtype=float)
+    # Выделяем массивы точек и углов
+    tm_points = np.array([r[1:4] for r in telemetry], dtype=float)  # (N,3)
+    tm_angles = np.array([r[4:7] for r in telemetry], dtype=float)  # (N,3) roll,pitch,yaw
+    if len(t_telem) < 2 or len(detections) == 0:
+        return {}
+    # Отбрасываем детекции вне диапазона
+    d_times = [d[0] for d in detections]
+    left  = bisect_left(d_times,  t_telem[0])
+    right = bisect_right(d_times, t_telem[-1])
+    dets = detections[left:right]
+    if not dets:
+        return {}
+    #рассчитаем x' y' для текущей детекции (координаты с учетом дисторсии и матрицы камеры)
+    uv = np.array([[d[2], d[3]] for d in dets], dtype=np.float32).reshape(-1, 1, 2)
+    xy_rel = cv2.undistortPoints(uv, K, dist).reshape(-1, 2)
+    # Формруем наборы детекий
+    result = {}
+    N = len(t_telem)
+    j = 1  # указатель на правую запись пары
+    for k, (tau, label, u, v) in enumerate(dets):
+        # Определяем границы телеметрий между кторыми лежит детекция
+        while j < N - 1 and t_telem[j] < tau:
+            j += 1
+        i = j - 1
+        t0, t1 = t_telem[i], t_telem[j]
+        dt = t1 - t0
+        # Интерполируем координату
+        w = (tau - t0) / dt if dt > 0 else 0.0
+        p = tm_points[i] + w * (tm_points[j] - tm_points[i])
+        # Интерполируем углы по кратчайшей дуге
+        delta = wrap_pi(tm_angles[j] - tm_angles[i])
+        angles = tm_angles[i] + w * delta
+        # Формируем набор данных для детекции
+        R = euler_to_R(*angles)
+        C = p + R @ t_bc
+        d = R @ R_bc @ np.array([xy_rel[k,0], xy_rel[k,1], 1.0])
+        result[tau, label] = {"xy": (xy_rel[k,0], xy_rel[k,1]), "C": tuple(C), "d": tuple(d)}
+    return result
 
-        """
-            Ищем центр (центры ) кластеров точек текущего обьекта    
-            heights : таблица высот
-            Возвращает: список центров для кластеров точкек текущего обьекта
-        """
-        def get_object_position(heights, r_merge, r_min,
-            detections, telemetry, K, dist, R_bc, t_bc) :
-            # Считаем цнетр камеры C и вектор к обьекту d  для каждой детекции
-            mapping = build_map(detections, telemetry, K, dist, R_bc, t_bc)    
-            if not mapping:
-                return []
-            # Расчитываем координаты X Y точки обьекта по пересечению луча с z = h
-            xy     = []   # [(x, y)]
-            labels = []   # [label]
-            # Определяем коэффицнеты уравления прямой L(i) = C(i) + s*d(i)
-            for (_, lbl), rec in mapping.items():
-                C = np.asarray(rec["C"])
-                d = np.asarray(rec["d"])
-                # Выбираем выоту обьекта    
-                obj_class = "qr" if lbl.startswith("qr:") else "cargo"
-                h = heights[obj_class]
-                # Луч параллелен плоскости
-                if abs(d[2]) < 1e-9:      
-                    continue
-                # Скаляр s из условния h = Cz(i) + s * dz(i)
-                s = (h - C[2]) / d[2]
-                # Плоскость позади камеры
-                if s <= 0:
-                    continue
-                # Добавляем точку в массив
-                P = C + s * d
-                xy.append((P[0], P[1]))
-                labels.append(lbl)
-            # Кластеризируем полученные точки
-            xy     = np.array(xy, dtype=float)
-            labels = np.array(labels)
-            return cluster_points(xy, labels, r_merge, r_min)
+
+def cluster_points(xy, labels, r_merge, r_min):
+    """
+    Кластризация детектированных точек.
+    xy: (M, 2) float — точки на плоскости z=h
+    r_merge : ширина кластера
+    r_min мнимальный размер кластера
+    Возвращает: список центров для найденых кластеров
+    """
+
+    # Словерь сетки:  ключ (метка, индекс ячейки X, индекс ячейки Y)
+    # значение - индексы кластеров, центры которых сейчас лежат в ячейке.
+    grid = defaultdict(set)
+    # Список кластеров  [label, центр_X, центр_Y, число_точек, ячейка_X, ячейка_Y].
+    clusters = []  # [label, cx, cy, count, gx, gy]
+    r2 = r_merge * r_merge
+    # Проходимся по всем детекциям
+    for (x, y), label in zip(xy, labels):
+        x, y = float(x), float(y)
+        # Определяем размеры ячейки, в которую попала новая точка.
+        gx = int(np.floor(x / r_merge))
+        gy = int(np.floor(y / r_merge))
+        # Ищем ближайший существующий кластер с той же label,
+        # если его центр удалён не более чем на r_merge.
+        best_id = -1
+        best_dist2 = float('inf')
+        #  Проверяем свою и 8 соседних ячеек (область 3 x 3):
+        for cx in range(gx - 1, gx + 2):
+            for cy in range(gy - 1, gy + 2):
+                # Метка является частью ключа: разные label не объединяются.
+                for idx in grid.get((label, cx, cy), ()):
+                    cluster = clusters[idx]
+                    # Считаем квадрат евклидова расстояния от точки до центра текущего  кластера
+                    dx = x - cluster[1]
+                    dy = y - cluster[2]
+                    dist2 = dx * dx + dy * dy
+                    if dist2 <= r2 and dist2 < best_dist2:
+                        # Запонимаем индекс и расстояние до ближайшего кластера
+                        best_id = idx
+                        best_dist2 = dist2
+        # Если подходящих кластеров нет: создаём кластер из одной точки.
+        if best_id < 0:
+            idx = len(clusters)
+            clusters.append([label, x, y, 1, gx, gy])
+            # Добавляем центр нового кластера в пространственную сетку.
+            grid[(label, gx, gy)].add(idx)
+        else:
+            # Добавляем точку к найденному кластеру.
+            cluster = clusters[best_id]
+            cluster[3] += 1
+            count = cluster[3]
+            # Пересчитываем арифметическое среднее без хранения всех точек:
+            # new_center = old_center + (point - old_center) / count.
+            cluster[1] += (x - cluster[1]) / count
+            cluster[2] += (y - cluster[2]) / count
+            # После изменения центра кластер может перейти в другую ячейку.
+            new_gx = int(np.floor(cluster[1] / r_merge))
+            new_gy = int(np.floor(cluster[2] / r_merge))
+            if (new_gx, new_gy) != (cluster[4], cluster[5]):
+                # Удаляем индекс из старой ячейки и заносим в новую.
+                grid[(label, cluster[4], cluster[5])].remove(best_id)
+                grid[(label, new_gx, new_gy)].add(best_id)
+                # Запоминаем новое положение центра в сетке.
+                cluster[4] = new_gx
+                cluster[5] = new_gy
+    # Формируем список подтверждённых объектов
+    result = []
+    for cluster in clusters:
+        label, x, y, count  = cluster[0], cluster[1], cluster[2], cluster[3]
+        # Если количество детекций меньше минимального - кластер пропускается
+        if count < r_min:
+            continue
+        # Добавляем подтверждённый объект в результат
+        center = np.array([x, y], dtype=np.float64)
+        result.append((label, center))
+    return result
+
+
+def get_object_position(heights, r_merge, r_min,
+    detections, telemetry, K, dist, R_bc, t_bc) :
+    """
+    Ищем центр (центры ) кластеров точек текущего обьекта
+    heights : таблица высот
+    Возвращает: список центров для кластеров точкек текущего обьекта
+    """
+    # Считаем цнетр камеры C и вектор к обьекту d  для каждой детекции
+    mapping = build_map(detections, telemetry, K, dist, R_bc, t_bc)
+    if not mapping:
+        return []
+    # Расчитываем координаты X Y точки обьекта по пересечению луча с z = h
+    xy     = []   # [(x, y)]
+    labels = []   # [label]
+    # Определяем коэффицнеты уравления прямой L(i) = C(i) + s*d(i)
+    for (_, lbl), rec in mapping.items():
+        C = np.asarray(rec["C"])
+        d = np.asarray(rec["d"])
+        # Выбираем выоту обьекта
+        obj_class = "qr" if lbl.startswith("qr:") else "cargo"
+        h = heights[obj_class]
+        # Луч параллелен плоскости
+        if abs(d[2]) < 1e-9:
+            continue
+        # Скаляр s из условния h = Cz(i) + s * dz(i)
+        s = (h - C[2]) / d[2]
+        # Плоскость позади камеры
+        if s <= 0:
+            continue
+        # Добавляем точку в массив
+        P = C + s * d
+        xy.append((P[0], P[1]))
+        labels.append(lbl)
+    # Кластеризируем полученные точки
+    xy     = np.array(xy, dtype=float)
+    labels = np.array(labels)
+    return cluster_points(xy, labels, r_merge, r_min)

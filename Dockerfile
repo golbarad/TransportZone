@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y \
     ros-noetic-rosbridge-server \
     python3-opencv \
     ros-noetic-web-video-server \
+    ros-noetic-rqt-image-view \
     ros-noetic-tf2-web-republisher \
     python3-qrcode \
     python3-pil \
@@ -20,6 +21,9 @@ RUN apt-get update && apt-get install -y \
     ros-noetic-mavros \
     ros-noetic-mavros-extras \
     && rm -rf /var/lib/apt/lists/*
+
+# В OpenCV из Ubuntu 20.04 отсутствует декодер QR (QUIRC).
+RUN python3 -m pip install --no-cache-dir --only-binary=:all: zxing-cpp==2.2.0
 
 # Данные геоида сохраняются в образе и доступны после пересоздания контейнера.
 RUN bash /opt/ros/noetic/lib/mavros/install_geographiclib_datasets.sh \

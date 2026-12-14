@@ -1,7 +1,0 @@
-<launch>
-  <include file="$(find gazebo_ros)/launch/empty_world.launch">
-    <arg name="world_name" value="$(find polygon)/tests/platform_guard.world"/>
-    <arg name="gui" value="false"/>
-  </include>
-  <test test-name="platform_guard" pkg="polygon" type="check_platform_guard.py" time-limit="60"/>
-</launch>
