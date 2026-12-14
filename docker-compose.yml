@@ -5,9 +5,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: with-volumes
 
     container_name: nto_gazebo
     image: nto_gazebo:noetic
+    init: true
 
     stdin_open: true
     tty: true

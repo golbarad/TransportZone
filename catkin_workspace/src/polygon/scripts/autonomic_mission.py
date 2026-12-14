@@ -71,6 +71,7 @@ class AutonomousMission:
         self.last_p120 = None        # (t, x, y)
         self.p120_vel = (0.0, 0.0)   # (vx, vy)
         self.landing_coords = None   # (x, y) в момент касания
+        self.platform_tracked = False # Флаг спорождения платформы - не запусакть сопровдление после неуачного облета
         self.surface_range = None
         self.range_sub = rospy.Subscriber("/rangefinder/range", Range, self._on_range, queue_size=1)
 
@@ -249,9 +250,11 @@ class AutonomousMission:
 
     def handle_search_platform(self):
         rospy.loginfo("STATE: SEARCH_PLATFORM — поиск метки ID 120.")
+        # Если флаг сопрождение уже было - перехожи сразу к посадке
+        next_state = MissionState.LANDING if self.platform_tracked else MissionState.TRACK_PLATFORM
         # Проверяем, не видна ли платформа прямо сейчас
         if self.get_platform_120() is not None:
-            self.state = MissionState.TRACK_PLATFORM
+            self.state = next_state
             return
         # Загружаем траекторию обхода
         raw_search = rospy.get_param("~search_route", [[4.5, 3.5], [2.0, 1.5], [7.0, 1.5], [7.0, 5.5], [2.0, 5.5]])
@@ -274,7 +277,7 @@ class AutonomousMission:
 
     def handle_track_platform(self):
         """Сопровождени платформы"""
-        rospy.loginfo("STATE: TRACK_PLATFORM — сопровождение ID 120 не менее 15 с (вывод 5 Гц).")
+        rospy.loginfo("STATE: TRACK_PLATFORM — сопровождение платформы")
         rate = rospy.Rate(5)  # Ровно 5 Гц для вывода PLATFORM ...
         track_start = rospy.get_time()
         lost_since = None
@@ -300,9 +303,10 @@ class AutonomousMission:
                 self.controller.fly_to(target_x, target_y, self.flight_z, speed=0.8)
                 print(f"PLATFORM x={px:.2f} y={py:.2f} v={speed:.2f} dist={dist:.2f}",flush=True,)
 
-                if now - track_start >= 16.0 and dist <= 0.25:
+                if now - track_start >= 20.0 and dist <= 0.25:
                     rospy.loginfo("Сопровождение завершено (%.1f с), переход к посадке.", now - track_start)
                     self.state = MissionState.LANDING
+                    self.platform_tracked = True
                     return
             else:
                 if lost_since is None:
@@ -376,12 +380,12 @@ class AutonomousMission:
                 _, px, py, _ = last_marker
                 if math.hypot(drone.x - px, drone.y - py) <= 0.15:
                     rospy.loginfo("Метка вышла из кадра над неподвижной площадкой, h=%.2f м. "
-                                  "Завершаю посадку через PX4.", height)
+                                  "Завершение посадку через PX4.", height)
                     break
             age = max(0.0, now - last_seen)
             # Если метка не видна дольше 3 с — прерываем посадку, набираем безопасную высоту и ищем заново
             if age > 3.0:
-                rospy.logwarn("Метка потеряна, h=%.2f м над уровнем площадки, возвращаюсь к поиску.", height)
+                rospy.logwarn("Метка потеряна, h=%.2f м над уровнем площадки, возвращение к поиску.", height)
                 self.controller.fly_to(drone.x, drone.y, self.flight_z, speed=0.5)
                 self.controller.wait_target(timeout=15.0)
                 self.state = MissionState.SEARCH_PLATFORM
@@ -418,7 +422,7 @@ class AutonomousMission:
                     aligned_since = last_seen
                 elif last_seen - aligned_since >= 0.4:
                     descending = True
-                    rospy.loginfo("Начинаю снижение, h=%.2f м, упреждение %.2f м.", height, speed * lead)
+                    rospy.loginfo("Начинало снижения, h=%.2f м, упреждение %.2f м.", height, speed * lead)
             # Фиксируем момент, когда дальномер достоверно «видит» именно площадку (а не пол вокруг неё)
             if (marker is not None and sample is not None and center_error <= 0.18
                     and abs(drone.z - pz - sample.height) <= 0.15):
@@ -426,7 +430,7 @@ class AutonomousMission:
             # Порог передачи управления в AUTO.LAND: для стоящей платформы 0.65 м, для движущейся — 0.25 м
             land_height = 0.65 if stationary else 0.25
             if descending and error <= 0.12 and height <= land_height:
-                rospy.loginfo("Передаю посадку PX4, h=%.2f м, ошибка по XY %.2f м.", height, error)
+                rospy.loginfo("Передача посадки PX4, h=%.2f м, ошибка по XY %.2f м.", height, error)
                 break
             # На финальном участке (<= 0.35 м) допускаем короткий полёт по прогнозу (age <= 0.6 с),
             # если метка кратковременно пропала; выше — снижаемся только по свежим кадрам
@@ -451,7 +455,7 @@ class AutonomousMission:
             self._wait_for_touchdown(deck_z, deck_sample_at)
 
     def _wait_for_touchdown(self, deck_z, deck_sample_at=None):
-        rospy.loginfo("Ожидаю подтверждения посадки и выключения моторов от PX4.")
+        rospy.loginfo("Ожидание подтверждения посадки и выключения моторов от PX4.")
         deadline = time.monotonic() + 30.0
         touchdown = None
         while not rospy.is_shutdown() and time.monotonic() < deadline:

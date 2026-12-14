@@ -1,0 +1,9 @@
+# Только исходники, нужные этапу simulator.
+**
+!docker/start-sim.sh
+!catkin_workspace/src/polygon/**
+!clover_workspace/src/polygon_clover/**
+**/__pycache__
+**/*.pyc
+**/reports
+**/ground_truth
