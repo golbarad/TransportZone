@@ -4,7 +4,7 @@
 import math
 import threading
 from bisect import bisect_left, bisect_right
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 
 import cv2
 import numpy as np
@@ -66,6 +66,42 @@ def euler_to_R(phi, theta, psi):
     return Rz @ Ry @ Rx
 
 
+def cargo_face(contour, value):
+    """Выделяет освещённую верхнюю грань, когда боковые грани заметно темнее."""
+    x, y, w, h = cv2.boundingRect(contour)
+    region = value[y:y + h, x:x + w]
+    inside = np.zeros((h, w), np.uint8)
+    cv2.drawContours(inside, [contour], -1, 255, cv2.FILLED, offset=(-x, -y))
+    # Относительный порог сохраняет и равномерно освещённые тёмные грузы.
+    threshold = int(0.85 * np.percentile(region[inside != 0], 80))
+    face = cv2.bitwise_and(inside, cv2.inRange(region, threshold, 255))
+    contours, _ = cv2.findContours(face, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE,
+                                   offset=(x, y))
+    return max(contours, key=cv2.contourArea) if contours else None
+
+
+def cargo_shape(contour):
+    """Определяет форму по заполнению повёрнутого прямоугольника и границе грани."""
+    area = cv2.contourArea(contour)
+    _, (w, h), _ = cv2.minAreaRect(contour)
+    if min(w, h) <= 0:
+        return None
+    hull = cv2.convexHull(contour)
+    perimeter = cv2.arcLength(hull, True)
+    fill = area / (w * h)
+    aspect = min(w, h) / max(w, h)
+    corners = len(cv2.approxPolyDP(hull, 0.022 * perimeter, True))
+    # У призмы в перспективе часто видно 4–5 вершин, но углы прямоугольника пусты.
+    if corners == 4 and fill >= 0.88 and aspect >= 0.72:
+        return "square"
+    circularity = 4 * math.pi * area / (perimeter * perimeter)
+    if corners >= 6 and 0.70 <= fill <= 0.85 and circularity >= 0.88 and aspect >= 0.72:
+        return "circle"
+    if 3 <= corners <= 6 and 0.44 <= fill <= 0.76 and circularity < 0.85:
+        return "triangle"
+    return None
+
+
 class ObjectDetector:
     """
     Распознаёт грузы и QR-коды с нижней камеры Clover, синхронизирует детекции
@@ -78,7 +114,7 @@ class ObjectDetector:
         self.r_merge = r_merge
         self.r_min = r_min
         self.min_contour_area = min_contour_area
-        self.heights = {"qr": 0.1, "cargo": 0.2}
+        self.heights = {"qr": 0.1, "cargo": 0.2, "square": 0.25}
         # Инициализируем детектора QR-кодов и буфера OpenCV
         self.bridge = CvBridge()
         self.qr_detector = cv2.QRCodeDetector()
@@ -213,9 +249,8 @@ class ObjectDetector:
     def _detect_cargos(self, frame, debug_img):
         """Ищет цветные грузы и классифицирует их форму (square, circle, triangle)."""
         h_img, w_img = frame.shape[:2]
-        margin_x = int(w_img * 0.12)  # Игнорируем 12% у левого/правого края
-        margin_y = int(h_img * 0.12)  # Игнорируем 12% у верхнего/нижнего края
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        value = hsv[:, :, 2]
         kernel = np.ones((5, 5), np.uint8)
         results = []
         for color_name, ranges in HSV_RANGES.items():
@@ -231,22 +266,15 @@ class ObjectDetector:
                 # Отсекаем мелкий шум и слишком крупные объекты (например, площадку платформы)
                 if not (self.min_contour_area <= area <= 45000):
                     continue
-                # Отсекаем контуры, касающиеся краёв кадра (обрезанные или с сильной перспективой)
+                # Частично видимая фигура даёт ложные углы. Сохраняем целые грузы у края.
                 bx, by, bw, bh = cv2.boundingRect(cnt)
-                if bx < margin_x or by < margin_y or (bx + bw) > (w_img - margin_x) or (by + bh) > (h_img - margin_y):
+                if bx <= 2 or by <= 2 or bx + bw >= w_img - 2 or by + bh >= h_img - 2:
                     continue
-                peri = cv2.arcLength(cnt, True)
-                if peri <= 0:
+                cnt = cargo_face(cnt, value)
+                if cnt is None or cv2.contourArea(cnt) < self.min_contour_area:
                     continue
-                approx = cv2.approxPolyDP(cnt, 0.045 * peri, True)
-                circularity = 4 * math.pi * area / (peri * peri)
-                if len(approx) == 3:
-                    shape = "triangle"
-                elif len(approx) == 4 and circularity < 0.85:
-                    shape = "square"
-                elif circularity >= 0.82:
-                    shape = "circle"
-                else:
+                shape = cargo_shape(cnt)
+                if shape is None:
                     continue
                 # Расчитываем писелькные координаты центра масс контура (u, v) и добавляем в результаты
                 M = cv2.moments(cnt)
@@ -333,61 +361,11 @@ class ObjectDetector:
 
 
     def get_clustered_objects(self):
+        """Объединяет наблюдения одного груза, даже если на части кадров форма отличается."""
         with self._lock:
-            if not self.projected_xy:
-                return []
-            xy_arr = np.array(self.projected_xy, dtype=float)
-            labels_arr = np.array(self.projected_labels)
-        return cluster_points(xy_arr, labels_arr, self.r_merge, self.r_min)
-
-
-        def get_clustered_objects(self):
-        """Возвращает итоговый список [(label, np.array([x, y])), ...] после кластеризации."""
-        with self._lock:
-            if not self.projected_xy:
-                return []
-            xy_arr = np.array(self.projected_xy, dtype=float)
-            labels_arr = list(self.projected_labels)
-        #Кластеризуем qr-коды
-        qr_mask = [lbl.startswith("qr:") for lbl in labels_arr]
-        result = []
-        if any(qr_mask):
-            qr_xy = xy_arr[qr_mask]
-            qr_lbls = np.array([l for l, m in zip(labels_arr, qr_mask) if m])
-            result.extend(cluster_points(qr_xy, qr_lbls, self.r_merge, self.r_min))
-        
-        # Ккластеризуем грузы по цвету,  форму выбираем голосованием
-        cargo_clusters = []  # [color, cx, cy, count, shape_votes_dict]
-        r2 = self.r_merge * self.r_merge
-        for (x, y), lbl in zip(xy_arr, labels_arr):
-            if not lbl.startswith("cargo:"):
-                continue
-            color, shape = lbl.split(":", 1)[1].split("_", 1)
-            best_idx = -1
-            best_d2 = float("inf")
-            for idx, cl in enumerate(cargo_clusters):
-                if cl[0] != color:
-                    continue
-                d2 = (x - cl[1]) ** 2 + (y - cl[2]) ** 2
-                if d2 <= r2 and d2 < best_d2:
-                    best_idx = idx
-                    best_d2 = d2
-            if best_idx < 0:
-                cargo_clusters.append([color, float(x), float(y), 1, {shape: 1}])
-            else:
-                cl = cargo_clusters[best_idx]
-                cl[3] += 1
-                cl[1] += (float(x) - cl[1]) / cl[3]
-                cl[2] += (float(y) - cl[2]) / cl[3]
-                cl[4][shape] = cl[4].get(shape, 0) + 1
-
-        for color, cx, cy, count, votes in cargo_clusters:
-            if count < self.r_min:
-                continue
-            best_shape = max(votes.items(), key=lambda kv: kv[1])[0]
-            result.append((f"cargo:{color}_{best_shape}", np.array([cx, cy], dtype=np.float64)))
-
-        return result
+            points = list(self.projected_xy)
+            labels = list(self.projected_labels)
+        return cluster_points(points, labels, self.r_merge, self.r_min)
 
 
 def build_map(detections, telemetry, K, dist, R_bc, t_bc):
@@ -398,7 +376,7 @@ def build_map(detections, telemetry, K, dist, R_bc, t_bc):
         telemetry:  [(t, x, y, z, roll, pitch, yaw), ...]
         K, dist:    параметры камеры
         R_bc, t_bc: поворот и смщение камерsы
-        Возвращает: {(tau, label): {'xy': (x', y'), 'C': (3,), 'd': (3,)}}
+        Возвращает список (label, центр камеры, направление луча) для всех наблюдений.
     """
     # Сортируем детекции
     detections = sorted(detections, key=lambda r: r[0])
@@ -407,19 +385,19 @@ def build_map(detections, telemetry, K, dist, R_bc, t_bc):
     tm_points = np.array([r[1:4] for r in telemetry], dtype=float)  # (N,3)
     tm_angles = np.array([r[4:7] for r in telemetry], dtype=float)  # (N,3) roll,pitch,yaw
     if len(t_telem) < 2 or len(detections) == 0:
-        return {}
+        return []
     # Отбрасываем детекции вне диапазона
     d_times = [d[0] for d in detections]
     left  = bisect_left(d_times,  t_telem[0])
     right = bisect_right(d_times, t_telem[-1])
     dets = detections[left:right]
     if not dets:
-        return {}
+        return []
     #рассчитаем x' y' для текущей детекции (координаты с учетом дисторсии и матрицы камеры)
     uv = np.array([[d[2], d[3]] for d in dets], dtype=np.float32).reshape(-1, 1, 2)
     xy_rel = cv2.undistortPoints(uv, K, dist).reshape(-1, 2)
     # Формруем наборы детекий
-    result = {}
+    result = []
     N = len(t_telem)
     j = 1  # указатель на правую запись пары
     for k, (tau, label, u, v) in enumerate(dets):
@@ -439,7 +417,8 @@ def build_map(detections, telemetry, K, dist, R_bc, t_bc):
         R = euler_to_R(*angles)
         C = p + R @ t_bc
         d = R @ R_bc @ np.array([xy_rel[k,0], xy_rel[k,1], 1.0])
-        result[tau, label] = {"xy": (xy_rel[k,0], xy_rel[k,1]), "C": tuple(C), "d": tuple(d)}
+        # У двух одинаковых грузов в одном кадре совпадают и время, и метка.
+        result.append((label, C, d))
     return result
 
 
@@ -455,11 +434,13 @@ def cluster_points(xy, labels, r_merge, r_min):
     # Словерь сетки:  ключ (метка, индекс ячейки X, индекс ячейки Y)
     # значение - индексы кластеров, центры которых сейчас лежат в ячейке.
     grid = defaultdict(set)
-    # Список кластеров  [label, центр_X, центр_Y, число_точек, ячейка_X, ячейка_Y].
+    # Список кластеров [ключ, центр_X, центр_Y, число_точек, ячейка_X, ячейка_Y, голоса].
     clusters = []  # [label, cx, cy, count, gx, gy]
     r2 = r_merge * r_merge
     # Проходимся по всем детекциям
-    for (x, y), label in zip(xy, labels):
+    for (x, y), observation in zip(xy, labels):
+        # У груза объединяем наблюдения по цвету и позиции, у QR сохраняем весь код.
+        label = observation.rsplit("_", 1)[0] if observation.startswith("cargo:") else observation
         x, y = float(x), float(y)
         # Определяем размеры ячейки, в которую попала новая точка.
         gx = int(np.floor(x / r_merge))
@@ -485,13 +466,14 @@ def cluster_points(xy, labels, r_merge, r_min):
         # Если подходящих кластеров нет: создаём кластер из одной точки.
         if best_id < 0:
             idx = len(clusters)
-            clusters.append([label, x, y, 1, gx, gy])
+            clusters.append([label, x, y, 1, gx, gy, Counter([observation])])
             # Добавляем центр нового кластера в пространственную сетку.
             grid[(label, gx, gy)].add(idx)
         else:
             # Добавляем точку к найденному кластеру.
             cluster = clusters[best_id]
             cluster[3] += 1
+            cluster[6][observation] += 1
             count = cluster[3]
             # Пересчитываем арифметическое среднее без хранения всех точек:
             # new_center = old_center + (point - old_center) / count.
@@ -510,9 +492,10 @@ def cluster_points(xy, labels, r_merge, r_min):
     # Формируем список подтверждённых объектов
     result = []
     for cluster in clusters:
-        label, x, y, count  = cluster[0], cluster[1], cluster[2], cluster[3]
-        # Если количество детекций меньше минимального - кластер пропускается
-        if count < r_min:
+        _, x, y, count, _, _, votes = cluster
+        label, support = votes.most_common(1)[0]
+        # При спорной классификации ждём подтверждения на следующих кадрах.
+        if count < r_min or support * 2 <= count:
             continue
         # Добавляем подтверждённый объект в результат
         center = np.array([x, y], dtype=np.float64)
@@ -535,12 +518,12 @@ def get_object_position(heights, r_merge, r_min,
     xy     = []   # [(x, y)]
     labels = []   # [label]
     # Определяем коэффицнеты уравления прямой L(i) = C(i) + s*d(i)
-    for (_, lbl), rec in mapping.items():
-        C = np.asarray(rec["C"])
-        d = np.asarray(rec["d"])
-        # Выбираем выоту обьекта
-        obj_class = "qr" if lbl.startswith("qr:") else "cargo"
-        h = heights[obj_class]
+    for lbl, C, d in mapping:
+        # Верх куба находится выше, чем верх цилиндра и треугольной призмы.
+        if lbl.startswith("qr:"):
+            h = heights["qr"]
+        else:
+            h = heights.get(lbl.rsplit("_", 1)[-1], heights["cargo"])
         # Луч параллелен плоскости
         if abs(d[2]) < 1e-9:
             continue
