@@ -266,7 +266,7 @@ class AutonomousMission:
             while not rospy.is_shutdown() and (rospy.get_time() - start) < 20.0:
                 if self.get_platform_120() is not None:
                     rospy.loginfo("Платформа ID 120 обнаружена!")
-                    self.state = MissionState.TRACK_PLATFORM
+                    self.state = next_state
                     return
                 st = self.controller.telemetry("navigate_target")
                 if st and math.hypot(st.x, st.y, st.z) < 0.25:
@@ -330,9 +330,9 @@ class AutonomousMission:
         aligned_since = None       
         # Время начала неподвижного состояния платформы
         stationary_since = None    
-        # Флаг: платформа стоит на месте (остановка на маршруте)
+        # Флаг остановкb на маршруте
         stationary = False         
-        # Флаг: активная фаза снижения к площадке
+        # Флаг активной фазы снижения к площадке
         descending = False         
         # Метка времени, когда дальномер подтвердил высоту площадки под дроном
         deck_sample_at = None    
@@ -367,7 +367,6 @@ class AutonomousMission:
                 last_marker = marker
                 last_seen = marker[0]
                 # Определяем, стоит ли платформа, только до начала снижения:
-                # вблизи площадки шум TF может давать ложную оценку скорости
                 if not descending:
                     if speed >= 0.05:
                         stationary_since = None
@@ -376,6 +375,7 @@ class AutonomousMission:
                     stationary = stationary_since is not None and last_seen - stationary_since >= 0.4
             # На малой высоте (<= 0.65 м) метка 120 может перестать помещаться в кадр камеры.
             # Если платформа стоит и дрон уже точно над её центром — сразу передаём посадку PX4
+            marker_timeout = 5.0 if height <= 0.65 else 3.0     # Время ожидания метки зависит от высоты
             if marker is None and descending and stationary and height <= 0.65:
                 _, px, py, _ = last_marker
                 if math.hypot(drone.x - px, drone.y - py) <= 0.15:
@@ -383,8 +383,8 @@ class AutonomousMission:
                                   "Завершение посадку через PX4.", height)
                     break
             age = max(0.0, now - last_seen)
-            # Если метка не видна дольше 3 с — прерываем посадку, набираем безопасную высоту и ищем заново
-            if age > 3.0:
+            # Если метка не видна дольше определнного времнеи с — прерываем посадку, набираем безопасную высоту и ищем заново
+            if age > marker_timeout:
                 rospy.logwarn("Метка потеряна, h=%.2f м над уровнем площадки, возвращение к поиску.", height)
                 self.controller.fly_to(drone.x, drone.y, self.flight_z, speed=0.5)
                 self.controller.wait_target(timeout=15.0)
@@ -410,7 +410,7 @@ class AutonomousMission:
             aim_y = center_y + vy * lead
             error = math.hypot(drone.x - aim_x, drone.y - aim_y)
             # Проверка удержания над площадкой: при большом сносе отменяем снижение и выравниваемся заново
-            if center_error > 0.21 or error > 0.18:
+            if center_error > 0.21 or error > 0.17:
                 descending = False
                 aligned_since = None
                 deck_sample_at = None
@@ -424,7 +424,7 @@ class AutonomousMission:
                     descending = True
                     rospy.loginfo("Начинало снижения, h=%.2f м, упреждение %.2f м.", height, speed * lead)
             # Фиксируем момент, когда дальномер достоверно «видит» именно площадку (а не пол вокруг неё)
-            if (marker is not None and sample is not None and center_error <= 0.18
+            if (marker is not None and sample is not None and center_error <= 0.17
                     and abs(drone.z - pz - sample.height) <= 0.15):
                 deck_sample_at = sample.stamp
             # Порог передачи управления в AUTO.LAND: для стоящей платформы 0.65 м, для движущейся — 0.25 м
@@ -432,9 +432,9 @@ class AutonomousMission:
             if descending and error <= 0.12 and height <= land_height:
                 rospy.loginfo("Передача посадки PX4, h=%.2f м, ошибка по XY %.2f м.", height, error)
                 break
-            # На финальном участке (<= 0.35 м) допускаем короткий полёт по прогнозу (age <= 0.6 с),
+            # На финальном участке (<= 0.35 м) допускаем короткий полёт по прогнозу (age <= 0.7 с),
             # если метка кратковременно пропала; выше — снижаемся только по свежим кадрам
-            final_approach = (descending and age <= 0.6 and error <= 0.12
+            final_approach = (descending and age <= 0.7 and error <= 0.12
                               and height <= 0.35)
             if marker is not None or final_approach:
                 if descending:

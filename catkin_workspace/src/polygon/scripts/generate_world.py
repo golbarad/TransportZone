@@ -309,9 +309,8 @@ def add_ground_markers(world, materials):
         # Получаем текстуру маркера с заданным id
         material = texture(name, marker(marker_id), materials)
         link = add_model_link(world, name, x, y)
-        # Добавляем маркер размером 34 мм (метка + рамка), поднятый на 1 мм по оси z.
-        add_part(link, "tag", "plane", (0.34, 0.34), "0 0 0.001 0 0 0",
-                material=material, collision=False)
+        # Добавляем маркер размером 36 мм (метка + рамка), поднятый на 1 мм по оси z.
+        add_part(link, "tag", "plane", (0.36, 0.36), "0 0 0.001 0 0 0", material=material, collision=False)
         map_lines.append(f"{marker_id} 0.3 {x} {y} 0 0 0 0\n")
     (ROOT / "config/nto_map.txt").write_text("".join(map_lines), encoding="utf-8")
     return positions

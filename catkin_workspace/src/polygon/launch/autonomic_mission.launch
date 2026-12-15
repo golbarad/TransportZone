@@ -1,8 +1,12 @@
 <launch>
   <arg name="seed" default="42"/>
+  <arg name="start_world" default="true"/>
   <!-- Полный запуск полигона: мир с тележкой и дроном Clover. -->
-  <include file="$(find polygon)/launch/polygon.launch"/>
-  <include file="$(find polygon)/launch/drone.launch"/>
+  <group if="$(arg start_world)">
+    <include file="$(find polygon)/launch/polygon.launch"/>
+    <include file="$(find polygon)/launch/drone.launch"/>
+  </group>
+  <!-- Настройка clover. -->
   <node pkg="polygon"
         type="autonomic_mission.py"
         name="autonomic_mission"

@@ -75,8 +75,7 @@ def cargo_face(contour, value):
     # Относительный порог сохраняет и равномерно освещённые тёмные грузы.
     threshold = int(0.85 * np.percentile(region[inside != 0], 80))
     face = cv2.bitwise_and(inside, cv2.inRange(region, threshold, 255))
-    contours, _ = cv2.findContours(face, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE,
-                                   offset=(x, y))
+    contours, _ = cv2.findContours(face, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE,offset=(x, y))
     return max(contours, key=cv2.contourArea) if contours else None
 
 
@@ -91,8 +90,10 @@ def cargo_shape(contour):
     fill = area / (w * h)
     aspect = min(w, h) / max(w, h)
     corners = len(cv2.approxPolyDP(hull, 0.022 * perimeter, True))
+    #corners = len(cv2.approxPolyDP(hull, 0.03 * perimeter, True))
     # У призмы в перспективе часто видно 4–5 вершин, но углы прямоугольника пусты.
-    if corners == 4 and fill >= 0.88 and aspect >= 0.72:
+    #if corners == 4 and fill >= 0.88 and aspect >= 0.72:
+    if corners == 4 and fill >= 0.80 and aspect >= 0.65:
         return "square"
     circularity = 4 * math.pi * area / (perimeter * perimeter)
     if corners >= 6 and 0.70 <= fill <= 0.85 and circularity >= 0.88 and aspect >= 0.72:
